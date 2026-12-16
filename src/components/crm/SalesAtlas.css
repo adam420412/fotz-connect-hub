@@ -112,7 +112,7 @@
 }
 .sa-kpis {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
   margin: 18px 0;
 }
@@ -521,7 +521,7 @@
   .sa-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .sa-kpis button:last-child {
+  .sa-kpis button:last-child:nth-child(odd) {
     grid-column: span 2;
     display: flex;
     flex-direction: row;
@@ -541,4 +541,39 @@
   .sa-kpis button:last-child small {
     display: none;
   }
+}
+
+.sa-coverage {
+  display: flex;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #526078;
+  margin: 4px 0 14px;
+}
+.sa-coverage details {
+  width: 100%;
+  max-height: 240px;
+  overflow: auto;
+}
+.sa-coverage summary {
+  cursor: pointer;
+}
+.sa-entry {
+  border-left: 2px solid #d5dfe6;
+  margin: 10px 0;
+  padding: 4px 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.sa-entry b {
+  display: block;
+  color: #26675d;
+}
+.sa-kpis b {
+  font-size: clamp(16px, 1.52cqw, 24px);
+}
+.sa .sa-kpis small {
+  white-space: normal;
 }

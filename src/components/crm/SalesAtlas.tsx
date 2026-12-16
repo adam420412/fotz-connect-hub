@@ -168,7 +168,20 @@ type ProjectRow = {
   lead_id?: string;
   client_id?: string | null;
 };
-type Bid = {
+export type GeoHints = {
+  lead?: Record<string, string>;
+  deal?: Record<string, string>;
+  project?: Record<string, string>;
+  internal?: string[];
+};
+function suggested(name: string, dict?: Record<string, string>) {
+  const k = Object.keys(dict || {}).find((prefix) =>
+    name.toLowerCase().startsWith(prefix.toLowerCase()),
+  );
+  return k && dict ? exactTown(dict[k]) : undefined;
+}
+export type Bid = {
+  price?: number;
   code: string;
   title: string;
   city: string;
@@ -187,6 +200,7 @@ type Props = {
   leads: LeadRow[];
   deals: DealRow[];
   projects: ProjectRow[];
+  hints?: GeoHints;
   bids?: Bid[];
   storageId?: string;
   snapshot?: string;
@@ -196,6 +210,8 @@ type Props = {
   history?: {
     deal_id?: string | null;
     lead_id: string | null;
+    subject?: string | null;
+    contact_type?: string;
     content: string;
     contact_date: string;
   }[];
@@ -208,6 +224,7 @@ const cats = [
   "Rozmowy",
   "Pozostałe",
   "Archiwum",
+  "Projekty wewnętrzne",
 ];
 const hues = [
   "#6247df",
@@ -217,6 +234,7 @@ const hues = [
   "#bd437b",
   "#798697",
   "#87909c",
+  "#645b77",
 ];
 const stages: Record<string, string> = {
   contacted: "Po kontakcie",
@@ -329,6 +347,7 @@ function listRows(p: Props, bids: Bid[], stamp: string): Item[] {
     const raw = l?.metadata?.city;
     return (
       (typeof raw === "string" ? exactTown(raw) : null) ||
+      suggested(l?.company || "", p.hints?.lead) ||
       infer(l?.company || "") ||
       infer(l?.name || "") ||
       sourceTown(l) ||
@@ -364,10 +383,24 @@ function listRows(p: Props, bids: Bid[], stamp: string): Item[] {
       (typeof l?.metadata?.city === "string"
         ? exactTown(l.metadata.city)
         : null) ||
+      suggested(d.title, p.hints?.deal) ||
       infer(d.title) ||
+      suggested(l?.company || "", p.hints?.lead) ||
       infer(l?.company || "") ||
-      infer(l?.name || "");
-    const expired = tender && !won && /termin minął/i.test(d.next_step || "");
+      infer(l?.name || "") ||
+      undefined;
+    const date = d.next_step?.match(
+      /(?:ofert\w* .*?\bdo|termin\w*|składani\w* ofert)\s+(\d{1,2})\.(\d{1,2})\.(20\d\d)(?:\s+(\d\d?:\d\d))?/i,
+    );
+    const due =
+      date &&
+      [date[3], date[2].padStart(2, "0"), date[1].padStart(2, "0")].join("-") +
+        "T" +
+        (date[4] || "23:59").padStart(5, "0");
+    const expired =
+      tender &&
+      !won &&
+      (/termin minął/i.test(d.next_step || "") || !!(due && due <= stamp));
     result.push({
       key: "d" + d.id,
       cat: lost || expired ? 6 : won ? 2 : tender ? 0 : 3,
@@ -376,9 +409,10 @@ function listRows(p: Props, bids: Bid[], stamp: string): Item[] {
         [l?.company || d.company, l?.name].filter(Boolean).join(" · ") || "CRM",
       state: expired ? "Termin minął" : stages[d.stage] || d.stage,
       city,
-      basis: d.city
-        ? "Firma lub realizacja"
-        : "Dopasowanie po nazwie lub firmie",
+      basis:
+        d.city || suggested(d.title, p.hints?.deal)
+          ? "Firma lub realizacja"
+          : "Dopasowanie po nazwie lub firmie",
       tip: d.next_step || "",
       lead: l,
       deal: d,
@@ -390,34 +424,46 @@ function listRows(p: Props, bids: Bid[], stamp: string): Item[] {
     });
   }
   for (const project of p.projects) {
-    if (!project.client_id && !p.snapshot) continue;
+    const internal = p.hints?.internal?.some((prefix) =>
+      project.name.startsWith(prefix),
+    );
+    const known = !!(
+      project.client_id ||
+      project.lead_id ||
+      suggested(project.name, p.hints?.project) ||
+      p.deals.some((d) =>
+        norm(d.title).startsWith(norm(project.name.split(":")[0]) + " "),
+      ) ||
+      p.leads.some(
+        (l) => norm(l.company || "") === norm(project.name.split(":")[0]),
+      )
+    );
     const client = leads.get(project.lead_id || "");
     if (client) linked.add(client.id);
     result.push({
       lead: client,
       key: "p" + project.id,
-      cat: 2,
+      cat: internal ? 7 : known ? 2 : 5,
       title: project.name,
-      subtitle: client?.name || "Projekt klienta",
+      subtitle:
+        client?.name ||
+        (internal
+          ? "Projekt wewnętrzny"
+          : project.client_id
+            ? "Projekt klienta"
+            : "Projekt CRM"),
       state: stages[project.status] || project.status,
-      city: exactTown(project.city || "") || infer(project.name),
+      city:
+        exactTown(project.city || "") ||
+        suggested(project.name, p.hints?.project) ||
+        infer(project.name),
       basis: "Projekt",
       tip: "",
       channel: "Projekty",
     });
   }
   for (const l of p.leads) {
-    if (
-      linked.has(l.id) ||
-      (l.status === "won" &&
-        p.deals.some(
-          (d) =>
-            d.stage === "won" &&
-            norm(l.name).includes(norm(d.title).split(" ")[0]) &&
-            norm(d.title).split(" ")[0].length >= 5,
-        ))
-    )
-      continue;
+    if (linked.has(l.id)) continue;
     const blocked = /Niedostarczona\. Profil|nie przyjmuje DM/i.test(
       (l.notes || "") + (l.next_step || ""),
     );
@@ -431,15 +477,28 @@ function listRows(p: Props, bids: Bid[], stamp: string): Item[] {
               l.source_channel === "existing_client" ||
               /klient istniejący|rolka dostarczona/i.test(l.source_detail || "")
             ? 2
-            : l.status === "new" || blocked
-              ? 5
-              : 4,
+            : l.source_channel === "tender"
+              ? 0
+              : l.status === "new" || blocked
+                ? 5
+                : 4,
       title: l.company || l.name,
       subtitle: l.company && l.name !== l.company ? l.name : source(l),
-      state: blocked ? "Niedostarczona" : stages[l.status] || l.status,
+      state: blocked
+        ? "Niedostarczona"
+        : l.status === "contacted" &&
+            /Automatyczne potwierdzenie odbioru/.test(l.notes || "")
+          ? "Automat • bez odpowiedzi osoby"
+          : l.status === "contacted" &&
+              /Brak odpowiedzi od osoby/.test(l.notes || "")
+            ? "Wysłano • bez odpowiedzi"
+            : stages[l.status] || l.status,
       city: place(l),
       basis:
-        !infer(l.company || "") && !infer(l.name) && sourceTown(l) === place(l)
+        !suggested(l.company || "", p.hints?.lead) &&
+        !infer(l.company || "") &&
+        !infer(l.name) &&
+        sourceTown(l) === place(l)
           ? "Źródło lub wydarzenie"
           : "Dane kontaktu",
       lead: l,
@@ -461,7 +520,9 @@ function download(bids: Bid[]) {
 function estimate(item: Item, data?: string[]) {
   const b = item.bid,
     base = b?.units
-      ? [b.units, b.rate, b.extra, 10, 25, ""]
+      ? b.market && b.price
+        ? [b.units, b.rate, b.extra, 0, 30, b.price]
+        : [b.units, b.rate, b.extra, 10, 25, ""]
       : ["", "", "", 0, 25, item.amount || ""];
   const f = data || base.map(String),
     [units, rate, extra, res, margin, sell] = f.map(Number);
@@ -491,12 +552,14 @@ function Calc({
   const b = item.bid;
   const { cost, price, profit, f, base } = estimate(item, data);
   return (
-    <details className="sa-calc" open={!!b && !b.market}>
+    <details className="sa-calc" open={!!b}>
       <summary>Symulacja zysku przed podatkiem</summary>
       <p>
-        {b?.units
-          ? "Przykładowy wariant FOTZ. Nakład, stawki i dodatki to założenia. Budżet zamawiającego jest nieznany."
-          : "Wpisz nakład i koszty, aby oszacować wynik. Sprawdź, czy kwota CRM jest netto."}
+        {b?.market && b.price
+          ? "Robocza wycena netto. Dodatki w wariancie bazowym to limit na pozostałe koszty wraz z rezerwą przy celu 30% marży. Wynik pokazuje cel, bez gwarancji zamówienia."
+          : b?.units
+            ? "Przykładowy wariant FOTZ. Nakład, stawki i dodatki to założenia. Budżet zamawiającego jest nieznany."
+            : "Wpisz nakład i koszty, aby oszacować wynik. Sprawdź, czy kwota CRM jest netto."}
       </p>
       <div className="sa-fields">
         {[
@@ -538,24 +601,33 @@ function Calc({
         Wynik przed podatkiem = cena netto − koszt z rezerwą. Własna cena
         zastępuje wyliczenie z marży. Uwzględnij koszty stałe w dodatkach.
       </p>
+      {b?.market && price !== null && +f[4] >= 0 && +f[4] < 100 && (
+        <p>
+          Limit pozostałych kosztów z rezerwą przy marży {f[4]}% •{" "}
+          {money(
+            price * (1 - Number(f[4]) / 100) - Number(f[0]) * Number(f[1]),
+          )}
+        </p>
+      )}
       <button onClick={() => save(base.map(String))}>Przywróć założenia</button>
     </details>
   );
 }
 export default function SalesAtlas(p: Props) {
-  const key = p.storageId ? "fotz-atlas-v2:" + p.storageId : "";
+  const key = p.storageId ? "fotz-atlas-v3:" + p.storageId : "";
   const [initial] = useState(() => {
     try {
       if (!key) return {};
       const stored = JSON.parse(localStorage.getItem(key) || "{}");
       if (
-        !Array.isArray(stored.bids) ||
-        !stored.bids.every(
-          (b: Bid) =>
-            typeof b?.city === "string" &&
-            typeof b?.deadline === "string" &&
-            typeof b?.title === "string",
-        ) ||
+        (stored.bids !== undefined && !Array.isArray(stored.bids)) ||
+        (stored.bids &&
+          !stored.bids.every(
+            (b: Bid) =>
+              typeof b?.city === "string" &&
+              typeof b?.deadline === "string" &&
+              typeof b?.title === "string",
+          )) ||
         !stored.calc ||
         !stored.changes ||
         !Object.values(stored.calc).every(
@@ -571,7 +643,8 @@ export default function SalesAtlas(p: Props) {
       return {};
     }
   });
-  const [bids, setBids] = useState<Bid[]>(initial.bids || p.bids || []),
+  const [localBids, setBids] = useState<Bid[] | undefined>(initial.bids),
+    bids = useMemo(() => localBids || p.bids || [], [localBids, p.bids]),
     [scope, setScope] = useState(-1),
     [q, setQ] = useState(""),
     [via, setVia] = useState(""),
@@ -591,16 +664,22 @@ export default function SalesAtlas(p: Props) {
   const saveLocal = () => {
     try {
       if (!key) return;
-      localStorage.setItem(key, JSON.stringify({ bids, changes, calc }));
-      setSaved(
-        "Zapisano przetargi, lokalizacje i obliczenia w tej przeglądarce.",
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          bids: p.snapshot ? localBids : undefined,
+          changes,
+          calc,
+        }),
       );
+      setSaved("Zapisano lokalizacje i obliczenia w tej przeglądarce.");
     } catch {
       setError("Nie udało się zapisać ustawień w tej przeglądarce.");
     }
   };
   const estimateFor = (r: Item) => estimate(r, calc[r.key]).profit;
   const projected = (r: Item) => {
+    if (r.bid?.market && r.bid.price) return "Wycena " + money(r.bid.price);
     const v = estimateFor(r);
     return v === null
       ? "Do wyceny"
@@ -615,15 +694,16 @@ export default function SalesAtlas(p: Props) {
     const t = setInterval(() => setStamp(nowPL()), 30000);
     return () => clearInterval(t);
   }, []);
-  const { leads, deals, projects, snapshot } = p;
+  const { leads, deals, projects, snapshot, hints } = p;
   const all = useMemo(
     () =>
-      listRows({ leads, deals, projects, snapshot }, bids, stamp).map((r) =>
-        changes[r.key] === undefined
-          ? r
-          : { ...r, city: index.get(changes[r.key]), basis: "Wybór ręczny" },
+      listRows({ leads, deals, projects, snapshot, hints }, bids, stamp).map(
+        (r) =>
+          changes[r.key] === undefined
+            ? r
+            : { ...r, city: index.get(changes[r.key]), basis: "Wybór ręczny" },
       ),
-    [leads, deals, projects, snapshot, bids, changes, stamp],
+    [leads, deals, projects, snapshot, hints, bids, changes, stamp],
   );
   const geoFilter = (r: Item) =>
     only
@@ -647,18 +727,22 @@ export default function SalesAtlas(p: Props) {
               r.channel,
               r.state,
               r.lead?.external_url,
+              r.lead?.name,
+              r.lead?.company,
+              r.lead?.source_detail,
+              r.lead?.notes?.match(/@[a-zA-Z0-9._]+/)?.[0],
             ].join(" "),
           ).includes(norm(q))),
     );
   const within = matches.filter((r) =>
-    scope < 0 ? r.cat < 5 : r.cat === scope,
+    scope === -2 ? true : scope < 0 ? r.cat < 5 : r.cat === scope,
   );
   const list = within
     .filter(geoFilter)
     .sort(
       (a, b) =>
         (sort === "value"
-          ? (b.amount || 0) - (a.amount || 0)
+          ? (b.amount || b.bid?.price || 0) - (a.amount || a.bid?.price || 0)
           : sort === "profit"
             ? (estimateFor(b) ?? -Infinity) - (estimateFor(a) ?? -Infinity)
             : sort === "time"
@@ -836,6 +920,8 @@ export default function SalesAtlas(p: Props) {
                 typeof t[k] === "number" && Number.isFinite(t[k]) && t[k] >= 0,
             ) &&
             typeof t.market === "boolean" &&
+            (t.price === undefined ||
+              (typeof t.price === "number" && t.price >= 0)) &&
             (t.cityType === undefined || typeof t.cityType === "string") &&
             /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(t.deadline),
         ) ||
@@ -866,13 +952,46 @@ export default function SalesAtlas(p: Props) {
   const chat = current?.lead?.notes?.match(
     /https:\/\/www\.instagram\.com\/direct\/t\/\d+\//,
   )?.[0];
-  const last =
-    current &&
-    p.history?.find(
+  const entries = (p.history || [])
+    .filter(
       (h) =>
-        (current.deal && h.deal_id === current.deal.id) ||
-        (current.lead && h.lead_id === current.lead.id),
+        current &&
+        ((current.deal && h.deal_id === current.deal.id) ||
+          (current.lead && h.lead_id === current.lead.id)),
+    )
+    .sort((a, b) => b.contact_date.localeCompare(a.contact_date));
+  const orphans = useMemo(() => {
+    const ids = new Set([...leads, ...deals].map((x) => x.id));
+    return (p.history || []).filter(
+      (h) => !ids.has(h.lead_id || "") && !ids.has(h.deal_id || ""),
     );
+  }, [leads, deals, p.history]);
+  const timeline = (rows: typeof entries) =>
+    rows.map((h, i) => (
+      <div className="sa-entry" key={i}>
+        <b>
+          {new Date(h.contact_date).toLocaleString("pl-PL", {
+            timeZone: "Europe/Warsaw",
+            dateStyle: "short",
+            timeStyle: "short",
+          })}{" "}
+          ·{" "}
+          {(
+            {
+              note: "Notatka",
+              email: "E-mail",
+              call: "Telefon",
+              phone: "Telefon",
+              meeting: "Spotkanie",
+              message: "Wiadomość",
+            } as Record<string, string>
+          )[h.contact_type || ""] || h.contact_type}
+        </b>
+        <strong>{h.subject}</strong>
+        {h.subject && <br />}
+        {h.content}
+      </div>
+    ));
   const nextDate =
     current?.deal?.next_step_date || current?.lead?.next_step_date;
   const delta = (cx: number, cy: number) => {
@@ -909,31 +1028,58 @@ export default function SalesAtlas(p: Props) {
               <Download size={15} /> Eksport przetargów
             </button>
           )}
-          <label>
-            <Upload size={15} /> Wczytaj przetargi
-            <input
-              hidden
-              type="file"
-              accept=".json"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) readFile(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
+          {p.snapshot && (
+            <label>
+              <Upload size={15} /> Wczytaj przetargi
+              <input
+                hidden
+                type="file"
+                accept=".json"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) readFile(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          )}
         </div>
       </header>
       {saved && <p role="status">{saved}</p>}
       {error && <p role="alert">{error}</p>}
+      <div className="sa-coverage">
+        <span>{leads.length} leadów</span>
+        <span>{deals.length} transakcji</span>
+        <span>{projects.length} projektów</span>
+        <span>{p.history?.length || 0} wpisów historii</span>
+        {orphans.length > 0 && (
+          <details>
+            <summary>Historia bez powiązania ({orphans.length})</summary>
+            {timeline(orphans)}
+          </details>
+        )}
+      </div>
       <div className="sa-kpis">
         {[
-          [0, "Przetargi", stats[0], stats[1] + " • rozeznania rynku"],
+          [0, "Przetargi", stats[0], "Aktywne postępowania"],
           [
             0,
             "Zysk z przetargów",
             forecast.length ? money(modelTotal) : "—",
             "Symulacja • " + forecast.length + " z " + stats[0],
+          ],
+          [
+            1,
+            "Rozeznania rynku",
+            stats[1] && inView.some((r) => r.cat === 1 && r.bid?.price)
+              ? money(
+                  inView.reduce(
+                    (n, r) => n + (r.cat === 1 ? r.bid?.price || 0 : 0),
+                    0,
+                  ),
+                )
+              : "—",
+            stats[1] + " • wyceny netto",
           ],
           [
             3,
@@ -945,7 +1091,8 @@ export default function SalesAtlas(p: Props) {
             2,
             "Wygrane w CRM",
             money(total(2)),
-            stats[2] + " • karty i projekty",
+            inView.filter((r) => r.cat === 2 && r.deal?.stage === "won")
+              .length + " • transakcje",
           ],
           [4, "Kontakty", stats[4], "Bez nowych i przegranych"],
         ].map(([i, k, v, s]) => (
@@ -974,6 +1121,7 @@ export default function SalesAtlas(p: Props) {
             placeholder="Firma, osoba, miasto, numer…"
             onChange={(e) => {
               setQ(e.target.value);
+              if (e.target.value && scope === -1) setScope(-2);
               select("");
             }}
           />
@@ -1031,7 +1179,7 @@ export default function SalesAtlas(p: Props) {
         >
           <option value="default">Według kategorii</option>
           <option value="profit">Największy zysk</option>
-          <option value="value">Wartość CRM</option>
+          <option value="value">Wartość lub wycena</option>
           <option value="time">Najnowsze kontakty</option>
         </select>
         <button
@@ -1047,6 +1195,15 @@ export default function SalesAtlas(p: Props) {
         <button onClick={reset}>Wyczyść</button>
       </div>
       <div className="sa-chips">
+        <button
+          aria-pressed={scope === -2}
+          onClick={() => {
+            setScope(-2);
+            select("");
+          }}
+        >
+          Cała baza <small>{inView.length}</small>
+        </button>
         {["Przegląd", ...cats].map((c, j) => (
           <button
             key={c}
@@ -1312,20 +1469,31 @@ export default function SalesAtlas(p: Props) {
                 {current.tip && <p className="sa-note">{current.tip}</p>}
                 {current.lead?.notes && (
                   <p>
-                    {current.lead.notes
-                      .replace(
-                        /https:\/\/www.instagram.com\/direct\/t\/\d+\//g,
-                        "",
-                      )
-                      .slice(0, 740)}
+                    {current.lead.notes.replace(
+                      /https:\/\/www.instagram.com\/direct\/t\/\d+\//g,
+                      "",
+                    )}
                   </p>
                 )}
-                {last && (
-                  <p>
-                    Ostatni wpis • {last.contact_date.slice(0, 10)}
-                    <br />
-                    {last.content.slice(0, 450)}
-                  </p>
+                {current.deal?.notes && (
+                  <details>
+                    <summary>Notatki transakcji</summary>
+                    <p>{current.deal.notes}</p>
+                  </details>
+                )}
+                {entries.length > 0 && (
+                  <details>
+                    <summary>
+                      Historia kontaktu ({entries.length}) •{" "}
+                      {entries[0].contact_date.slice(0, 10)}
+                    </summary>
+                    {timeline(entries)}
+                  </details>
+                )}
+                {current.bid?.market && current.bid.price && (
+                  <h3>
+                    {money(current.bid.price)} <small>roboczo netto</small>
+                  </h3>
                 )}
                 <div className="sa-links">
                   {url && (
@@ -1396,11 +1564,13 @@ export default function SalesAtlas(p: Props) {
       </div>
       <footer>
         <span>
-          Punkty pokazują miasta firm, wydarzeń lub projektów. Linie łączą
-          rozsunięte punkty z ich lokalizacją. Dopasowania po nazwie i źródle
-          wymagają potwierdzenia. Liczby oznaczają karty. Kwoty CRM nie
-          potwierdzają płatności. Przycisk „Zapisz lokalnie” zachowuje założenia
-          i miasta tylko na tym urządzeniu.
+          Przegląd pomija archiwum, projekty wewnętrzne i pozostałe kontakty.
+          Cała baza pokazuje wszystkie karty. Punkty pokazują miasta firm,
+          wydarzeń lub projektów. Linie łączą rozsunięte punkty z ich
+          lokalizacją. Dopasowania po nazwie i źródle wymagają potwierdzenia.
+          Liczby oznaczają karty. Kwoty CRM nie potwierdzają płatności. Przycisk
+          „Zapisz lokalnie” zachowuje założenia i miasta tylko na tym
+          urządzeniu.
         </span>
         <span>
           Granice{" "}

@@ -39,7 +39,7 @@ import { normalizeLegacySource } from "@/lib/growthSources";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useProjects } from "@/hooks/useProjects";
 
-const SalesAtlas = lazy(() => import("@/components/crm/SalesAtlas"));
+const SalesAtlas = lazy(() => import("@/components/crm/CRMAtlas"));
 
 type NextStepFilter = "all" | "today" | "overdue" | "missing";
 
