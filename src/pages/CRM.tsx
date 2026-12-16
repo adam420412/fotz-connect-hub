@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import DashboardLayout from "@/components/layout/DashboardLayout";
@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { 
+  MapPinned,
   Users, 
   TrendingUp, 
   Calendar, 
@@ -35,10 +36,18 @@ import { useToast } from "@/hooks/use-toast";
 import { getNextStepStatus } from "@/components/crm/NextStepBadge";
 import { normalizeLegacySource } from "@/lib/growthSources";
 
+import { useAuthContext } from "@/contexts/AuthContext";
+import { useProjects } from "@/hooks/useProjects";
+
+const SalesAtlas = lazy(() => import("@/components/crm/CRMAtlas"));
+
 type NextStepFilter = "all" | "today" | "overdue" | "missing";
 
 const CRM = () => {
   const { leads, deals, bookings, contactHistory, stats, isLoading } = useCRM();
+  const { user } = useAuthContext();
+  const { projects } = useProjects();
+  const [atlasDeal, setAtlasDeal] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [nextStepFilter, setNextStepFilter] = useState<NextStepFilter>("all");
   const [linkedinOnly, setLinkedinOnly] = useState(false);
@@ -257,8 +266,8 @@ const CRM = () => {
 
 
         {/* Tabs */}
-        <Tabs defaultValue="leads" className="space-y-4">
-          <TabsList>
+        <Tabs defaultValue={window.location.hash === "#mapa" ? "map" : "leads"} className="space-y-4">
+          <TabsList className="flex flex-wrap h-auto w-fit">
             <TabsTrigger value="leads" className="flex items-center gap-2">
               <Users className="h-4 w-4" />
               Leady
@@ -278,7 +287,25 @@ const CRM = () => {
               <History className="h-4 w-4" />
               Historia
             </TabsTrigger>
+            <TabsTrigger value="map" className="flex items-center gap-2"><MapPinned className="h-4 w-4"/>Mapa Polski</TabsTrigger>
           </TabsList>
+          <TabsContent value="map">
+            <Suspense fallback={<p>Ładowanie mapy…</p>}>
+              <SalesAtlas
+                key={user?.id}
+                storageId={user?.id}
+                leads={leads}
+                deals={deals}
+                projects={projects}
+                history={contactHistory}
+                editLead={(id) => {
+                  setSelectedLeadId(id);
+                  setShowLeadDialog(true);
+                }}
+                editDeal={setAtlasDeal}
+              />
+            </Suspense>
+          </TabsContent>
 
           <TabsContent value="leads" className="space-y-4">
             <LeadsTable 
@@ -316,6 +343,14 @@ const CRM = () => {
         onClose={() => setSelectedLeadId(null)}
       />
 
+      {atlasDeal && (
+        <DealDialog
+          open
+          leads={leads}
+          deal={deals.find(d => d.id === atlasDeal)}
+          onOpenChange={open => { if (!open) setAtlasDeal(null); }}
+        />
+      )}
       <DealDialog 
         open={showDealDialog} 
         onOpenChange={setShowDealDialog}

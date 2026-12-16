@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      crm_atlas: {
+        Row: { key: string; payload: Json }
+        Insert: { key: string; payload: Json }
+        Update: { key?: string; payload?: Json }
+        Relationships: []
+      }
       activity_logs: {
         Row: {
           action_type: string
