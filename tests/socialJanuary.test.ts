@@ -74,3 +74,21 @@ assert.deepEqual(
 console.log(
   "89 slots, UTM, source guards, deal totals and prospect exclusions OK",
 );
+
+const extra = { ...lead, notes: "[FOTZ:IG27-15-0830]" };
+assert.equal(attributed([extra], [deal]).length, 0);
+assert.equal(attributed([extra], [deal], true)[0].value, 5000);
+assert.equal(attributed([lead], [deal], true).length, 0);
+assert.equal(
+  attributed([{ ...lead, notes: "[FOTZ:FB27-29-1900]" }], [deal], true).length,
+  1,
+);
+for (const notes of [
+  "[FOTZ:IG27-00-1900]",
+  "[FOTZ:IG27-32-1900]",
+  "[FOTZ:IG27-01-2461]",
+  "[FOTZ:XX27-02-1100]",
+]) {
+  assert.equal(attributed([{ ...lead, notes }], [deal], true).length, 0);
+}
+assert.equal(attributed([{ ...extra, gclid: "paid" }], [deal], true).length, 0);

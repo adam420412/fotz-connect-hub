@@ -266,7 +266,24 @@ export const posts = slots.map(([day, time, network, project, kind, id]) => {
   };
 });
 const byCode = new Map(posts.map((p) => [p.code, p]));
-export function matchPost(l: Lead) {
+function extraSlot(code: string) {
+  const match =
+    /^(IG|TT|FB|YT|LI)27-(0[1-9]|[12][0-9]|3[01])-([01][0-9]|2[0-3])([0-5][0-9])$/.exec(
+      code,
+    );
+  if (!match) return;
+  const [, network, date, hour, minute] = match;
+  const clock = hour + ":" + minute;
+  return {
+    code,
+    date,
+    clock,
+    channel: channels[network as Channel],
+    start: Date.parse("2027-01-" + date + "T" + clock + ":00+01:00"),
+    pending: true,
+  };
+}
+export function matchPost(l: Lead, review = false) {
   if (
     l.gclid ||
     l.msclkid ||
@@ -291,17 +308,18 @@ export function matchPost(l: Lead) {
     codes.add(l.utm_content.toUpperCase());
   }
   if (codes.size !== 1) return;
-  const post = byCode.get([...codes][0]);
+  const code = [...codes][0];
+  const post = byCode.get(code) ?? (review ? extraSlot(code) : undefined);
   if (
     !post ||
-    post.pending ||
+    post.pending !== review ||
     !(Date.parse(l.created_at) >= post.start) ||
     (l.utm_source && l.utm_source.toLowerCase() !== post.channel.toLowerCase())
   )
     return;
   return post;
 }
-export function attributed(leads: Lead[], deals: Deal[]) {
+export function attributed(leads: Lead[], deals: Deal[], review = false) {
   const unique = new Map(leads.map((l) => [l.id, l]));
   const won = new Map<string, number>();
   for (const d of new Map(deals.map((d) => [d.id, d])).values()) {
@@ -318,7 +336,7 @@ export function attributed(leads: Lead[], deals: Deal[]) {
     won.set(d.lead_id, (won.get(d.lead_id) || 0) + Number(d.value));
   }
   return [...unique.values()].flatMap((lead) => {
-    const post = matchPost(lead);
+    const post = matchPost(lead, review);
     return post ? [{ post, lead, value: won.get(lead.id) || 0 }] : [];
   });
 }
