@@ -40,16 +40,17 @@ import { useAuthContext } from "@/contexts/AuthContext";
 import { useProjects } from "@/hooks/useProjects";
 
 const AdsDesk = lazy(() => import("@/components/crm/AdsDesk"));
+const SalesRadar = lazy(() => import("@/components/crm/SalesRadar"));
 const LinkedinDesk = lazy(() => import("@/components/crm/LinkedinDesk"));
 const SalesAtlas = lazy(() => import("@/components/crm/CRMAtlas"));
 
 type NextStepFilter = "all" | "today" | "overdue" | "missing";
 
 const CRM = () => {
-  const { leads, deals, bookings, contactHistory, stats, isLoading, deskError, addContactHistory } = useCRM();
+  const { leads, deals, bookings, contactHistory, stats, isLoading, deskError, createLead, addContactHistory } = useCRM();
   const { user } = useAuthContext();
   const { projects } = useProjects();
-  const [tab, setTab] = useState(window.location.hash === "#reklamy" ? "ads" : window.location.hash === "#linkedin" ? "linkedin" : window.location.hash === "#mapa" ? "map" : "leads");
+  const [tab, setTab] = useState(window.location.hash === "#radar" ? "radar" : window.location.hash === "#reklamy" ? "ads" : window.location.hash === "#linkedin" ? "linkedin" : window.location.hash === "#mapa" ? "map" : "leads");
   const [atlasDeal, setAtlasDeal] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [nextStepFilter, setNextStepFilter] = useState<NextStepFilter>("all");
@@ -145,7 +146,7 @@ const CRM = () => {
                 Integracje i źródła
               </Link>
             </Button>
-            {tab !== "ads" && tab !== "linkedin" && <Button variant="outline" onClick={handleExportCSV}>
+            {tab !== "radar" && tab !== "ads" && tab !== "linkedin" && <Button variant="outline" onClick={handleExportCSV}>
               <Download className="h-4 w-4 mr-2" />
               Eksport CSV
             </Button>}
@@ -160,7 +161,7 @@ const CRM = () => {
           </div>
         </div>
 
-        {tab !== "ads" && tab !== "linkedin" && <>
+        {tab !== "radar" && tab !== "ads" && tab !== "linkedin" && <>
         {/* Stats and Funnel */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Stats Column */}
@@ -275,7 +276,7 @@ const CRM = () => {
         {/* Tabs */}
         <Tabs value={tab} onValueChange={(next) => {
           setTab(next);
-          const hash = next === "ads" ? "#reklamy" : next === "linkedin" ? "#linkedin" : next === "map" ? "#mapa" : "";
+          const hash = next === "radar" ? "#radar" : next === "ads" ? "#reklamy" : next === "linkedin" ? "#linkedin" : next === "map" ? "#mapa" : "";
           window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
         }} className="space-y-4">
           <TabsList className="flex flex-wrap h-auto w-fit">
@@ -284,6 +285,7 @@ const CRM = () => {
               Leady
               <Badge variant="secondary" className="ml-1">{leads.length}</Badge>
             </TabsTrigger>
+            <TabsTrigger value="radar">Radar sprzedaży</TabsTrigger>
             <TabsTrigger value="ads">Reklamy i sprzedaż</TabsTrigger>
             <TabsTrigger value="linkedin" className="flex items-center gap-2">
               <Linkedin className="h-4 w-4" /> LinkedIn
@@ -305,6 +307,11 @@ const CRM = () => {
             </TabsTrigger>
             <TabsTrigger value="map" className="flex items-center gap-2"><MapPinned className="h-4 w-4"/>Mapa Polski</TabsTrigger>
           </TabsList>
+          <TabsContent value="radar">
+            <Suspense fallback={<p>Ładowanie radaru…</p>}>
+              {isLoading ? <p>Ładowanie danych CRM…</p> : deskError || !user ? <p role="alert">Brak dostępu do danych kontaktowych.</p> : <SalesRadar key={user.id} userId={user.id} leads={leads} history={contactHistory} create={input=>createLead.mutateAsync(input)} edit={id=>{setSelectedLeadId(id);setShowLeadDialog(true)}}/>}
+            </Suspense>
+          </TabsContent>
           <TabsContent value="ads"><Suspense fallback={<p>Ładowanie kampanii…</p>}>{user && <AdsDesk key={user.id} open={id => {setSelectedLeadId(id);setShowLeadDialog(true)}}/>}</Suspense></TabsContent>
           <TabsContent value="linkedin">
             <Suspense fallback={<p>Ładowanie relacji…</p>}>

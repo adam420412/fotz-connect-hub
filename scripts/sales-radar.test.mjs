@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'vite';
+import {createElement as h} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+const vite=await createServer({server:{middlewareMode:true,ws:false,watch:null,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}});
+try{
+ const {asLead,asBrief,related,decodeRadar,reviewText,fits,linkOf}=await vite.ssrLoadModule('/src/lib/salesRadar.ts');
+ const {default:RadarView}=await vite.ssrLoadModule('/src/components/crm/RadarView.tsx');
+ const x={name:'Spółka Próbna',event:'Targi',segment:'Usługi',cls:'Wystawcy',place:'Łódź',signal:'Test',offer:'Sesja',example:'przykład',question:'Kiedy?',domain:'example.test',id:'r27-test',source:'https://example.test/abc',status:'research',score:85,parts:[30,20,20,15,0]};
+ const block={key:'radar:27:00',payload:{schema:1,date:'2026-12-29',items:[x]}};
+ const data=decodeRadar([block]);
+ assert.equal(data.items.length,1);assert.throws(()=>decodeRadar([block,block]));
+ assert.throws(()=>decodeRadar([{...block,payload:{...block.payload,items:[{...x,score:99}]}}]));
+ assert.equal(linkOf('javascript:alert(1)'),undefined);
+ assert.ok(fits(x,'lodz','Wystawcy','Łódź'));assert.ok(!fits(x,'','Usługi',''));
+ assert.ok(reviewText(x).includes('Bez wysyłek'));
+ assert.equal(related(x,[{name:'A',company:'spolka probna',status:'lost'}]).length,1);
+ assert.equal(related(x,[{email:'info@example.test'}]).length,1);
+ assert.equal(related(x,[{source_provider:'sales_radar',external_id:x.id}]).length,1);
+ assert.equal(related(x,[{company:'Inne'}]).length,0);
+ assert.equal(asBrief(x).send,false);assert.equal(asBrief(x).schema,'fotz-radar/1');
+ assert.throws(()=>asBrief({...x,status:'closed'}));assert.throws(()=>asLead(x,'',''));
+ assert.equal(asLead(x,'Test','Dane zweryfikowane').next_step_date,null);
+ assert.equal(asLead(x,'Test','Dane zweryfikowane').consent_marketing,undefined);
+ const html=renderToStaticMarkup(h(RadarView,{data,leads:[],history:[]}));
+ for(const label of ['Radar sprzedaży','Spółka Próbna','Kalkulator oferty','Analizuj lokalnie','Kopiuj do Rytmu'])assert.ok(html.includes(label));
+ const collision=renderToStaticMarkup(h(RadarView,{data,leads:[{id:'foo',company:x.name,status:'lost'}],history:[]}));
+ assert.ok(!collision.includes('Analizuj lokalnie'));assert.ok(!collision.includes('Utwórz kartę CRM'));
+ console.log('OK · radar, filtry, wykluczenia, brak wysyłki, kalkulator, render');
+} finally {await vite.close()}
