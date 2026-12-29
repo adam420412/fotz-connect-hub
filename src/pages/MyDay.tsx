@@ -15,6 +15,7 @@ import LeadDialog from "@/components/crm/LeadDialog";
 import DealDialog from "@/components/crm/DealDialog";
 import RecordContactDialog, { type ContactTarget } from "@/components/crm/RecordContactDialog";
 import { addWorkingDays, calendarDate, isContactTime, isWorkingDay, nextWorkingDay, warsawToday, CONTACT_PROMISE } from "@/lib/workingDays";
+import { skipDaily, isLinkedin } from "@/lib/linkedinDesk";
 import { GROWTH_SOURCES } from "@/lib/growthSources";
 
 type OwnerFilter = "mine" | "all" | "unassigned";
@@ -57,8 +58,8 @@ export default function MyDay() {
   });
   const leads = data?.leads ?? [];
   const deals = data?.deals ?? [];
-  const leadRows: DayRow[] = leads.map((lead) => ({ ...lead, kind: "lead" }));
-  const dealRows: DayRow[] = deals.map((item) => ({
+  const leadRows: DayRow[] = leads.filter(l => !skipDaily(l)).map((lead) => ({ ...lead, kind: "lead" }));
+  const dealRows: DayRow[] = deals.filter(d => !d.lead || !skipDaily(d.lead)).map((item) => ({
     id: item.id, kind: "deal", name: item.title, company: item.lead?.company ?? null, phone: item.lead?.phone ?? null,
     source: item.lead?.source_channel ?? item.lead?.source ?? "manual", status: item.stage,
     next_step: item.next_step, next_step_date: item.next_step_date, assigned_to: item.assigned_to, created_at: item.created_at,
@@ -71,7 +72,8 @@ export default function MyDay() {
   });
   const rowDate = (row: DayRow) => row.next_step_date ? calendarDate(row.next_step_date) : "";
   const byDate = (a: DayRow, b: DayRow) => rowDate(a).localeCompare(rowDate(b));
-  const newRows = rows.filter((row) => row.kind === "lead" && row.status === "new").sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const linkedinIds = new Set(leads.filter(isLinkedin).map(l => l.id));
+  const newRows = rows.filter((row) => row.kind === "lead" && row.status === "new" && !linkedinIds.has(row.id)).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const overdue = rows.filter((row) => rowDate(row) && rowDate(row) < today).sort(byDate);
   const due = rows.filter((row) => rowDate(row) === today);
   const end = addWorkingDays(today, 5);

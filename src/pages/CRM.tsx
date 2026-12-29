@@ -34,19 +34,21 @@ import SalesFunnel from "@/components/crm/SalesFunnel";
 import { exportLeadsToCSV } from "@/utils/csvExport";
 import { useToast } from "@/hooks/use-toast";
 import { getNextStepStatus } from "@/components/crm/NextStepBadge";
-import { normalizeLegacySource } from "@/lib/growthSources";
+import { isLinkedin } from "@/lib/linkedinDesk";
 
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useProjects } from "@/hooks/useProjects";
 
+const LinkedinDesk = lazy(() => import("@/components/crm/LinkedinDesk"));
 const SalesAtlas = lazy(() => import("@/components/crm/CRMAtlas"));
 
 type NextStepFilter = "all" | "today" | "overdue" | "missing";
 
 const CRM = () => {
-  const { leads, deals, bookings, contactHistory, stats, isLoading } = useCRM();
+  const { leads, deals, bookings, contactHistory, stats, isLoading, deskError, addContactHistory } = useCRM();
   const { user } = useAuthContext();
   const { projects } = useProjects();
+  const [tab, setTab] = useState(window.location.hash === "#linkedin" ? "linkedin" : window.location.hash === "#mapa" ? "map" : "leads");
   const [atlasDeal, setAtlasDeal] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [nextStepFilter, setNextStepFilter] = useState<NextStepFilter>("all");
@@ -88,28 +90,30 @@ const CRM = () => {
         lead.external_url?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         lead.company?.toLowerCase().includes(searchQuery.toLowerCase())) &&
       matchesNextStep(lead.next_step_date, lead.next_step) &&
-      (!linkedinOnly || (lead.source_channel || normalizeLegacySource(lead.source)) === "linkedin_kanbox")
+      (!linkedinOnly || isLinkedin(lead))
   );
 
-  const filteredDeals = deals.filter((deal) =>
+  const scopedLeads = linkedinOnly ? leads.filter(isLinkedin) : leads;
+  const scopedDeals = linkedinOnly ? deals.filter(d => d.lead && isLinkedin(d.lead)) : deals;
+  const filteredDeals = scopedDeals.filter((deal) =>
     matchesNextStep(deal.next_step_date, deal.next_step)
   );
 
   const linkedinCount = leads.filter(
-    (lead) => (lead.source_channel || normalizeLegacySource(lead.source)) === "linkedin_kanbox"
+    (lead) => isLinkedin(lead)
   ).length;
 
   const nextStepCounts = {
-    all: leads.length + deals.length,
+    all: scopedLeads.length + scopedDeals.length,
     today:
-      leads.filter((l) => getNextStepStatus(l.next_step_date) === "today").length +
-      deals.filter((d) => getNextStepStatus(d.next_step_date) === "today").length,
+      scopedLeads.filter((l) => getNextStepStatus(l.next_step_date) === "today").length +
+      scopedDeals.filter((d) => getNextStepStatus(d.next_step_date) === "today").length,
     overdue:
-      leads.filter((l) => getNextStepStatus(l.next_step_date) === "overdue").length +
-      deals.filter((d) => getNextStepStatus(d.next_step_date) === "overdue").length,
+      scopedLeads.filter((l) => getNextStepStatus(l.next_step_date) === "overdue").length +
+      scopedDeals.filter((d) => getNextStepStatus(d.next_step_date) === "overdue").length,
     missing:
-      leads.filter((l) => !l.next_step).length +
-      deals.filter((d) => !d.next_step).length,
+      scopedLeads.filter((l) => !l.next_step).length +
+      scopedDeals.filter((d) => !d.next_step).length,
   };
 
   const formatCurrency = (value: number) => {
@@ -140,10 +144,10 @@ const CRM = () => {
                 Integracje i źródła
               </Link>
             </Button>
-            <Button variant="outline" onClick={handleExportCSV}>
+            {tab !== "linkedin" && <Button variant="outline" onClick={handleExportCSV}>
               <Download className="h-4 w-4 mr-2" />
               Eksport CSV
-            </Button>
+            </Button>}
             <Button onClick={() => setShowLeadDialog(true)}>
               <Plus className="h-4 w-4 mr-2" />
               Nowy lead
@@ -155,6 +159,7 @@ const CRM = () => {
           </div>
         </div>
 
+        {tab !== "linkedin" && <>
         {/* Stats and Funnel */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Stats Column */}
@@ -232,7 +237,7 @@ const CRM = () => {
               size="sm"
               data-active={nextStepFilter === f.id}
               className={f.className}
-              onClick={() => { setNextStepFilter(f.id as NextStepFilter); setLinkedinOnly(false); }}
+              onClick={() => { setNextStepFilter(f.id as NextStepFilter); }}
             >
               {f.label}
               <Badge variant="secondary" className="ml-2">{f.count}</Badge>
@@ -244,7 +249,7 @@ const CRM = () => {
             className="ml-auto"
             onClick={() => {
               setLinkedinOnly(!linkedinOnly);
-              if (!linkedinOnly) setNextStepFilter("all");
+
             }}
           >
             <Linkedin className="h-3 w-3 mr-1" />
@@ -265,13 +270,22 @@ const CRM = () => {
         </div>
 
 
+        </>}
         {/* Tabs */}
-        <Tabs defaultValue={window.location.hash === "#mapa" ? "map" : "leads"} className="space-y-4">
+        <Tabs value={tab} onValueChange={(next) => {
+          setTab(next);
+          const hash = next === "linkedin" ? "#linkedin" : next === "map" ? "#mapa" : "";
+          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
+        }} className="space-y-4">
           <TabsList className="flex flex-wrap h-auto w-fit">
             <TabsTrigger value="leads" className="flex items-center gap-2">
               <Users className="h-4 w-4" />
               Leady
               <Badge variant="secondary" className="ml-1">{leads.length}</Badge>
+            </TabsTrigger>
+            <TabsTrigger value="linkedin" className="flex items-center gap-2">
+              <Linkedin className="h-4 w-4" /> LinkedIn
+              <Badge variant="secondary">{linkedinCount}</Badge>
             </TabsTrigger>
             <TabsTrigger value="deals" className="flex items-center gap-2">
               <TrendingUp className="h-4 w-4" />
@@ -289,6 +303,18 @@ const CRM = () => {
             </TabsTrigger>
             <TabsTrigger value="map" className="flex items-center gap-2"><MapPinned className="h-4 w-4"/>Mapa Polski</TabsTrigger>
           </TabsList>
+          <TabsContent value="linkedin">
+            <Suspense fallback={<p>Ładowanie relacji…</p>}>
+              {isLoading ? <p>Wczytuję dane CRM…</p> : deskError || !user ?
+                <p role="alert">Nie udało się pobrać kontaktów lub historii. Odśwież stronę.</p> :
+                <LinkedinDesk key={user.id} leads={leads} history={contactHistory}
+                  editLead={id => { setSelectedLeadId(id); setShowLeadDialog(true); }}
+                  save={(lead_id, subject, content) => addContactHistory.mutateAsync({
+                    lead_id, deal_id: null, contact_type: "note", subject, content,
+                    contact_date: new Date().toISOString(), created_by: user.id,
+                  })} />}
+            </Suspense>
+          </TabsContent>
           <TabsContent value="map">
             <Suspense fallback={<p>Ładowanie mapy…</p>}>
               <SalesAtlas

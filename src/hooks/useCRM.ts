@@ -1,6 +1,7 @@
 import type { Json } from "@/integrations/supabase/types";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuthContext } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 
 export interface Lead {
@@ -106,27 +107,36 @@ export interface Booking {
   updated_at: string;
 }
 
+// Fetch the next page even when the API caps the response below the requested range.
+async function allRows<T>(read: (start: number, end: number) => PromiseLike<{ data: unknown[] | null; error: unknown; count: number | null }>) {
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error, count } = await read(rows.length, rows.length + 999);
+    if (error) throw error;
+    if (!data?.length) return rows;
+    rows.push(...data as T[]);
+    if (count != null && rows.length >= count) return rows;
+  }
+}
+
 export const useCRM = () => {
+  const { user } = useAuthContext();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   // Fetch leads
-  const { data: leads = [], isLoading: leadsLoading } = useQuery({
-    queryKey: ["leads"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("leads")
-        .select("*")
-        .order("created_at", { ascending: false });
-      
-      if (error) throw error;
-      return data as Lead[];
-    },
+  const { data: leads = [], isLoading: leadsLoading, isError: leadsError } = useQuery({
+    queryKey: ["leads", user?.id],
+    enabled: Boolean(user),
+    queryFn: () => allRows<Lead>((start, end) => supabase
+      .from("leads").select("*", { count: "exact" })
+      .order("created_at", { ascending: false }).order("id").range(start, end)),
   });
 
   // Fetch deals with lead info
   const { data: deals = [], isLoading: dealsLoading } = useQuery({
-    queryKey: ["deals"],
+    queryKey: ["deals", user?.id],
+    enabled: Boolean(user),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("deals")
@@ -140,7 +150,8 @@ export const useCRM = () => {
 
   // Fetch bookings
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery({
-    queryKey: ["bookings"],
+    queryKey: ["bookings", user?.id],
+    enabled: Boolean(user),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("bookings")
@@ -153,17 +164,12 @@ export const useCRM = () => {
   });
 
   // Fetch contact history
-  const { data: contactHistory = [], isLoading: historyLoading } = useQuery({
-    queryKey: ["contact_history"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("contact_history")
-        .select("*")
-        .order("contact_date", { ascending: false });
-      
-      if (error) throw error;
-      return data as ContactHistory[];
-    },
+  const { data: contactHistory = [], isLoading: historyLoading, isError: historyError } = useQuery({
+    queryKey: ["contact_history", user?.id],
+    enabled: Boolean(user),
+    queryFn: () => allRows<ContactHistory>((start, end) => supabase
+      .from("contact_history").select("*", { count: "exact" })
+      .order("contact_date", { ascending: false }).order("id").range(start, end)),
   });
 
   // Create lead
@@ -331,6 +337,7 @@ export const useCRM = () => {
     bookings,
     contactHistory,
     stats,
+    deskError: leadsError || historyError,
     isLoading: leadsLoading || dealsLoading || bookingsLoading || historyLoading,
     createLead,
     updateLead,

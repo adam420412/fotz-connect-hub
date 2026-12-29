@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,6 +15,8 @@ const invitationTokenSchema = z.string().regex(/^[a-f0-9]{64}$/i);
 
 const Auth = () => {
   const navigate = useNavigate();
+  const from = useLocation().state?.from;
+  const returnToLinkedin = from?.pathname === "/crm" && from?.hash === "#linkedin";
   const [searchParams] = useSearchParams();
   const { toast } = useToast();
   const { user, role, isLoading: authLoading, signIn, signUp } = useAuthContext();
@@ -38,9 +40,9 @@ const Auth = () => {
 
   useEffect(() => {
     if (user && !authLoading) {
-      navigate(role === "admin" ? "/moj-dzien" : "/dashboard");
+      navigate(returnToLinkedin && (role === "admin" || role === "manager") ? "/crm#linkedin" : role === "admin" ? "/moj-dzien" : "/dashboard");
     }
-  }, [user, role, authLoading, navigate]);
+  }, [user, role, authLoading, navigate, returnToLinkedin]);
 
   useEffect(() => {
     if (inviteToken) {

@@ -1,0 +1,57 @@
+import { strict as assert } from 'node:assert';
+import { createServer } from 'vite';
+import { createElement as h } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const vite = await createServer({ server: { middlewareMode:true, ws:false, hmr:false, watch:null }, appType:'custom', optimizeDeps:{noDiscovery:true,include:[]} });
+try {
+  const { deskRows, AI, isLinkedin, groupFor, skipDaily, profile, thread } = await vite.ssrLoadModule('/src/lib/linkedinDesk.ts');
+  const { compare } = await vite.ssrLoadModule('/src/lib/linkedinCsv.ts');
+  const { default: Desk } = await vite.ssrLoadModule('/src/components/crm/LinkedinDesk.tsx');
+  const base = {id:'1',name:'Test A',source_channel:'linkedin', status:'nurture',next_step_date:'2099-01-04',
+    next_step:'Wrócić na prośbę klienta',updated_at:'2026-12-01',external_url:'https://pl.linkedin.com/in/test-abc?trk=1'};
+  for (const key of ['linkedin', 'kanbox', 'linkedin_kanbox']) assert.ok(isLinkedin({...base,source_channel:key}));
+  assert.equal(isLinkedin({...base,source_channel:'email'}),false);
+  assert.equal(groupFor({...base,status:'lost'}),'closed');
+  assert.equal(groupFor({...base,next_step:'Przed wznowieniem sprawdzić wątek i stan zaproszenia.'}),'invitation');
+  assert.equal(groupFor({...base,next_step:'Czekać na wiadomość. Bez ponawiania oferty.'}),'wait');
+  assert.equal(groupFor({...base,next_step:'Sprawdź duplikat'}),'hold');
+  assert.equal(groupFor({...base,notes:'STOP • odmowa'}),'hold');
+  assert.equal(skipDaily({...base,next_step:'Nie pisać ponownie'}),true);
+  assert.equal(skipDaily({...base,status:'lost',source_channel:'website'}),false);
+  assert.equal(profile(base),'https://www.linkedin.com/in/test-abc/');
+  for (const external_url of ['javascript:alert(1)','https://www.linkedin.com.evil.example/in/example','https://linkedin.com/in/%2e%2e','https://linkedin.com/in/%2Ftest','https://x.com/in/test']) assert.equal(profile({...base,external_url}),null);
+  assert.equal(thread({...base,notes:'https://www.linkedin.com/messaging/thread/a=/?next=evil'}),undefined);
+  assert.equal(thread({...base,notes:'Try https://www.linkedin.com/messaging/thread/a=/'}),'https://www.linkedin.com/messaging/thread/a=/');
+  const today='2026-12-29';
+  assert.equal(groupFor({...base,next_step:"Sprawdź stan zaproszenia. Nie ponawiać."}),"invitation");
+  const note = {id:'1',lead_id:'1',subject:AI.request,contact_type:'note',content:'example',created_at:'2026-12-03',contact_date:'2026-12-03'};
+  const draft = {...note,subject:AI.draft,created_at:'2026-12-04'};
+  assert.equal(deskRows([base],[note],today)[0].request,true);
+  assert.equal(deskRows([base],[note,draft],today)[0].draft,true);
+  assert.equal(deskRows([base],[note,draft,{...note,created_at:'2026-12-06',subject:AI.cancel}],today)[0].draft,false);
+  assert.equal(deskRows([base],[draft,{...note,contact_type:'email',created_at:'2026-12-06'}],today)[0].changed,true);
+  assert.equal(deskRows([base,{...base,id:'2',source_channel:'email'}],[],today)[0].canDraft,false);
+  assert.equal(deskRows([base],[],'2099-01-05')[0].overdue,true);
+  assert.equal(deskRows([base],[],today)[0].canDraft,true);
+  const csv='First Name,Last Name,URL,Connected On\nTest,A,https://www.linkedin.com/in/test-abc,20 Dec 2026';
+  assert.equal(compare(csv,'',[{name:'Test A',profile:base.external_url,stage:'nurture'}]).matched,1);
+  assert.equal(compare(csv+csv.slice(csv.indexOf('\n')),'',[]).dupes,1);
+  const msgs='CONVERSATION ID,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE URL,DATE,CONTENT\nq1,Test A,https://linkedin.com/in/test-abc,User,https://linkedin.com/in/example,2026-12-21 10:10:00 UTC,"one,\ntwo"';
+  assert.throws(()=>compare(msgs,'',[]));
+  const result=compare(msgs,'https://linkedin.com/in/example',[]);
+  assert.equal(result.output[0].dir,'Rozmówca');
+  assert(!JSON.stringify(result).includes('two'));
+  const r = base;
+  const history=[{...draft,lead_id:r.id,created_at:'2026-12-29T10:41:19Z',content:'DRAFT_SAMPLE'}];
+  const sample=[base];
+  const rows=deskRows(sample,history,today);
+  const markup=renderToStaticMarkup(h(QueryClientProvider,{client:new QueryClient()},h(MemoryRouter,{},h(Desk,{leads:sample,history,save:()=>{},editLead:()=>{}}))));
+  assert(markup.includes('DRAFT_SAMPLE'));
+  assert(markup.includes('Relacje na LinkedIn'));
+  assert(!markup.includes('dangerouslySetInnerHTML'));
+  assert(rows[0].draft && rows[0].canDraft);
+  console.log('Desk checks passed');
+} finally { await vite.close(); }
