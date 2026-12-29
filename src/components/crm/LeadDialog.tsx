@@ -84,15 +84,17 @@ const LeadDialog = ({ open, onOpenChange, leadId, onClose }: LeadDialogProps) =>
     }
     setIdentityError("");
 
+    const original = existingLead && formData.source_channel ===
+      (existingLead.source_channel || normalizeLegacySource(existingLead.source)) ? existingLead : null;
     const payload = {
       name: formData.name,
       email: formData.email || null,
       phone: formData.phone || null,
       company: formData.company || null,
-      source: formData.source_channel,
+      source: original ? original.source : formData.source_channel,
       source_channel: formData.source_channel,
-      source_detail: "manual:crm",
-      source_provider: providerForGrowthSource(formData.source_channel),
+      source_detail: original ? original.source_detail : "manual:crm",
+      source_provider: original ? original.source_provider : providerForGrowthSource(formData.source_channel),
       external_url: formData.external_url || null,
       status: formData.status,
       notes: formData.notes || null,

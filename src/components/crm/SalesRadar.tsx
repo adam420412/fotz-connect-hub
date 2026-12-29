@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { decodeRadar } from "@/lib/salesRadar";
 import RadarView from "./RadarView";
-import type {Lead,ContactHistory,CreateLeadInput} from "@/hooks/useCRM";
+import type {Lead,Deal,ContactHistory,CreateLeadInput} from "@/hooks/useCRM";
 
-type Props={userId:string;leads:Lead[];history:ContactHistory[];edit:(id:string)=>void;create:(v:CreateLeadInput)=>Promise<unknown>};
+type Props={userId:string;leads:Lead[];deals?:Deal[];history:ContactHistory[];edit:(id:string)=>void;create:(v:CreateLeadInput)=>Promise<unknown>};
 export default function SalesRadar({userId,...props}:Props){
  const cache=useQueryClient();
  const q=useQuery({queryKey:["radar-27",userId],gcTime:0,retry:1,queryFn:async()=>{
@@ -17,5 +17,5 @@ export default function SalesRadar({userId,...props}:Props){
  }});
  if(q.isPending)return <p>Wczytywanie radaru…</p>;
  if(q.isError)return <p role="alert">Nie udało się odczytać danych radaru. <button className="underline" onClick={()=>q.refetch()}>Spróbuj ponownie</button></p>;
- return <RadarView {...props} {...q.data} refresh={()=>{q.refetch();for(const key of ["leads","contact_history"])cache.invalidateQueries({queryKey:[key]})}}/>;
+ return <RadarView {...props} {...q.data} refresh={()=>{q.refetch();for(const key of ["leads","contact_history","deals"])cache.invalidateQueries({queryKey:[key]})}}/>;
 }
