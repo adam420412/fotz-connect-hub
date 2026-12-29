@@ -47,6 +47,25 @@ function Review({item,video,open,updated}:{item:Row,video:boolean,open?:(s:strin
    show('Zapisano kwoty netto w CRM.');updated()
   }catch{show('Brak zapisu. Odśwież dane i sprawdź uprawnienia.')}finally{wait(false)}
  }
+ function openLocal(){
+  const url='http://127.0.0.1:39127', nonce=crypto.randomUUID()
+  const child=window.open(url+'/#'+nonce,'_blank','popup,width=800,height=850')
+  if(!child){show('Pozwól otworzyć okno Handlowca lub otwórz http://127.0.0.1:39127/ i wklej opis ręcznie.');return}
+  let passed=false
+  const stop=()=>{clearTimeout(timer);window.removeEventListener('message',onMessage)}
+  const timer=window.setTimeout(()=>{if(!passed)show('Otwórz START-ADS.cmd i ponów próbę. Możesz także wkleić opis bez danych osobowych do panelu http://127.0.0.1:39127/.');stop()},125000)
+  function onMessage(e:MessageEvent){
+    if(e.origin!==url||e.source!==child||e.data?.nonce!==nonce)return
+    if(e.data.kind==='offer-ready'&&!passed){
+     passed=true
+     child?.postMessage({kind:'offer-brief',nonce,service,brief:clean(brief)},url)
+     show('Przekazano opis do lokalnego panelu. Sprawdź treść i wybierz Przeanalizuj.')
+    }
+    if(passed&&e.data.kind==='offer-result'&&typeof e.data.result==='string'){show(e.data.result.slice(0,4000));stop()}
+  }
+  window.addEventListener('message',onMessage)
+  show('Otwieram Handlowca na tym komputerze…')
+ }
  async function run(){
   wait(true);show('')
   try{
@@ -54,14 +73,14 @@ function Review({item,video,open,updated}:{item:Row,video:boolean,open?:(s:strin
    if(!r.ok)throw Error()
    const j=await r.json() as {result:string}
    show(j.result)
-  }catch{show('Brak odpowiedzi lokalnej. Uruchom START-ADS.cmd na komputerze z Handlowcem i zezwól tej stronie na połączenie lokalne.')}
+  }catch{show('Brak odpowiedzi. Uruchom START-ADS.cmd i wybierz Otwórz lokalny panel AI.')}
   finally{wait(false)}
  }
  return <details style={{padding:'9px 0',borderTop:'1px solid #abb8b644'}}>
  <summary style={{cursor:'pointer',fontSize:14}}>{item.leads?.company||'Kontakt '+item.lead_id.slice(0,6)} · {new Date(item.occurred_at).toLocaleDateString('pl-PL')} {v?.paid>0?' · wpłata '+pln(v.paid):''}</summary>
  <p style={{fontSize:13,marginTop:8}}>Przejrzyj treść przed analizą lokalną. Usuń dane osobowe. Wynik pozostanie szkicem bez wysyłki do klienta.</p>
  <textarea aria-label="Treść dla Handlowca AI" value={brief} maxLength={2000} onChange={e=>set(e.target.value)} style={{width:'100%',padding:9,margin:'8px 0',border:'1px solid #87aa9b',borderRadius:8,background:'transparent'}}/>
- <div style={flex}><button type="button" disabled={busy||brief.trim().length<5} style={btn} onClick={run}>{busy?'Analizuję…':'Handlowiec AI · przeanalizuj'}</button>{open&&<button type="button" style={btn} onClick={()=>open(item.lead_id)}>Karta CRM</button>}</div>
+ <div style={flex}><button type="button" disabled={busy||brief.trim().length<5} style={btn} onClick={run}>{busy?'Analizuję…':'Handlowiec AI · przeanalizuj'}</button><button type="button" disabled={brief.trim().length<5} style={btn} onClick={openLocal}>Otwórz lokalny panel AI</button>{open&&<button type="button" style={btn} onClick={()=>open(item.lead_id)}>Karta CRM</button>}</div>
  {open&&<form onSubmit={account} style={{padding:'12px 0'}}>
  <p>Rozliczenie pozyskania · łączne kwoty netto po zwrotach, bez doliczania poprzednich rat.</p>
  <div style={flex}>{[['order','Umowa'],['paid','Wpłacono'],['cost','Pełny koszt obsługi']].map(([key,title])=><label key={key} style={{fontSize:12}}>{title}<br/><input style={{...btn,width:135,background:'transparent'}} type="number" step="0.01" min={key==='order'?0.01:0} max={10000000} name={key} defaultValue={v?.[key]??''} required={key!=='cost'} placeholder={key==='cost'?'Nieustalony':'PLN'}/></label>)}
@@ -139,7 +158,7 @@ export default function AdsDesk({open}:{open?:(s:string)=>void}){
  {doubles?<p role="alert">Ten sam kontakt jest rozliczony w dwóch kampaniach. Sprawdź przypisanie przed oceną wyniku.</p>:<>
  <dl style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:8,marginBottom:10}}>
  {metrics.map(([k,v])=><div key={k} style={{padding:11,background:'#839c951a',borderRadius:9}}><dt style={{fontSize:12}}>{k}</dt><dd style={{margin:0,fontWeight:700,fontSize:16}}>{v}</dd></div>)}</dl>
- <p style={{fontSize:14,fontWeight:600,marginBottom:6}}>{calc.unknown?'Uzupełnij koszt realizacji dla '+calc.unknown+' umów. Marża pozostaje nieznana.':spend===null?'Brak potwierdzonego wydatku.':!records.length?'Brak umów przypisanych w CRM.':calc.room!==null&&calc.room<0?'Do celu 30% brakuje '+pln(-calc.room)+'. Wstrzymaj zwiększanie budżetu.':calc.pending>0?'Sprawdź pozostałe raty przed zwiększeniem budżetu.':'Porównaj wynik z kolejną grupą klientów.'}</p>
+ <p style={{fontSize:14,fontWeight:600,marginBottom:6}}>{calc.unknown?'Brakuje kosztów realizacji. Liczba umów do uzupełnienia — '+calc.unknown+'. Marża pozostaje nieznana.':spend===null?'Brak potwierdzonego wydatku.':!records.length?'Brak umów przypisanych w CRM.':calc.room!==null&&calc.room<0?'Do celu 30% brakuje '+pln(-calc.room)+'. Wstrzymaj zwiększanie budżetu.':calc.pending>0?'Sprawdź pozostałe raty przed zwiększeniem budżetu.':'Porównaj wynik z kolejną grupą klientów.'}</p>
  <small>Wynik z umów uwzględnia pełne koszty realizacji i reklamy. Zapas pokazuje, ile pozostaje do progu 30% przy obecnych umowach. Wynik przed kosztami stałymi i podatkiem.</small></>}
  {hist&&<p style={{fontSize:12}}>Historia odtworzona na 30.11.2026. Uwzględniono tylko przypisane rozliczenia.</p>}
  {open&&!hist&&!other&&<form style={flex} onSubmit={saveSpend}><label>Wydano łącznie w PLN <input type="number" name="spend" required style={{...btn,width:130,background:'transparent'}} min="0" max="10000000" step="0.01" defaultValue={spend??''}/></label><button style={btn}>Zapisz wydatek</button></form>}
