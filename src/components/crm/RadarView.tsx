@@ -1,15 +1,16 @@
+import SocialDesk from "./SocialDesk";
 import { useMemo, useState } from "react";
 import { MapPinned, Search, Download, Clipboard, RefreshCw, ExternalLink, ChevronDown } from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Textarea} from "@/components/ui/textarea";
-import type {Lead,ContactHistory,CreateLeadInput} from "@/hooks/useCRM";
+import type {Lead,Deal,ContactHistory,CreateLeadInput} from "@/hooks/useCRM";
 import {asBrief,asLead,fits,related,reviewText,linkOf,type Prospect,type RadarData} from "@/lib/salesRadar";
 import {norm} from "@/lib/linkedinCsv";
 import RadarQuote from "./RadarQuote";
 import geo from "./polska.json";
 
-type Props={data:RadarData;leads:Lead[];history:ContactHistory[];edit?:(id:string)=>void;create?:(v:CreateLeadInput)=>Promise<unknown>;refresh?:()=>void;rytm?:string};
+type Props={data:RadarData;leads:Lead[];deals?:Deal[];history:ContactHistory[];edit?:(id:string)=>void;create?:(v:CreateLeadInput)=>Promise<unknown>;refresh?:()=>void;rytm?:string};
 const card="rounded-xl border bg-card p-4 space-y-3 min-w-0";
 const muted="text-sm text-muted-foreground";
 const label="text-xs font-semibold tracking-wider uppercase text-muted-foreground";
@@ -116,8 +117,8 @@ export default function RadarView(props:Props){
  return <section className="space-y-4">
  <div className="flex flex-wrap gap-3 items-center justify-between"><div><h2 className="text-xl font-semibold">Radar sprzedaży</h2>
  <p className={muted}>Przegląd z {data.date.split("-").reverse().join(".")} · {sorted.length} firm do weryfikacji · bez wysyłek</p></div>
- <div className="flex flex-wrap gap-2">{[["firmy","Firmy"],["mapa","Mapa"],["powroty","Powroty · "+data.returns.length]].map(([k,t])=><Button size="sm" key={k} aria-pressed={mode===k} variant={mode===k?"default":"outline"} onClick={()=>change(k)}>{k==="mapa"&&<MapPinned size={15} className="mr-1"/>}{t}</Button>)}{refresh&&<Button size="sm" variant="outline" aria-label="Odśwież" onClick={refresh}><RefreshCw size={16}/></Button>}</div></div>
- {mode==="powroty"?<div className="grid gap-3 lg:grid-cols-2">{[...data.returns].sort((a,b)=>Number(a.hold)-Number(b.hold)).map(r=>{
+ <div className="flex flex-wrap gap-2">{[["firmy","Firmy"],["social","Publikacje"],["mapa","Mapa"],["powroty","Powroty · "+data.returns.length]].map(([k,t])=><Button size="sm" key={k} aria-pressed={mode===k} variant={mode===k?"default":"outline"} onClick={()=>change(k)}>{k==="mapa"&&<MapPinned size={15} className="mr-1"/>}{t}</Button>)}{refresh&&<Button size="sm" variant="outline" aria-label="Odśwież" onClick={refresh}><RefreshCw size={16}/></Button>}</div></div>
+ {mode==="social"?<SocialDesk data={data} leads={props.leads} deals={props.deals} edit={props.edit} select={p=>{query(p.name);group("");place("");focus(p.id);change("firmy")}}/>:mode==="powroty"?<div className="grid gap-3 lg:grid-cols-2">{[...data.returns].sort((a,b)=>Number(a.hold)-Number(b.hold)).map(r=>{
  const l=props.leads.find(l=>l.id===r.lead_id);
  return <article className={card} key={r.company}>
  <div className="flex justify-between flex-wrap gap-1"><span className={label}>{r.hold?"Wstrzymane":"Do przygotowania"}</span><span className={muted}>{r.date}</span></div><h3 className="font-bold">{r.company}</h3><p className="text-sm">{r.fact}</p><p className={muted}>{r.reason}</p><p className="bg-muted rounded-lg p-3 text-sm">{r.next}</p>
