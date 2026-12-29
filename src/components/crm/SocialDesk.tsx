@@ -60,6 +60,10 @@ export default function SocialDesk({
     [state, filter] = useState(""),
     [company, choose] = useState("");
   const hits = useMemo(() => attributed(leads, deals || []), [leads, deals]);
+  const review = useMemo(
+    () => attributed(leads, deals || [], true),
+    [leads, deals],
+  );
   const firms = useMemo(() => shortlist(data, leads), [data, leads]);
   const rows = posts.filter(
     (p) =>
@@ -77,7 +81,7 @@ export default function SocialDesk({
             : hits.some((h) => h.post === p))),
   );
   const current = rows.find((p) => p.code === code) || rows[0];
-  const matched = hits.filter((h) => rows.includes(h.post));
+  const matched = hits.filter((h) => rows.some((p) => p.code === h.post.code));
   const firm = firms.find((p) => p.id === company) || firms[0];
   const demo =
     firm &&
@@ -257,6 +261,31 @@ export default function SocialDesk({
             : ""}
         </p>
       </details>
+      {!offline && review.length > 0 && (
+        <details>
+          <summary>
+            Do sprawdzenia poza wynikiem planu · {review.length} kontaktów
+          </summary>
+          <p>
+            Wszystkie kanały, niezależnie od filtrów. Kody dodatkowych
+            publikacji i trzech terminów oczekujących na wpisanie. Przed
+            rozliczeniem sprawdź czas emisji, materiał i źródło zapytania.
+            Poniższe wartości są oddzielone od sumy powyżej.
+          </p>
+          <div className="line">
+            {review.map(({ post, lead, value }) => (
+              <button
+                type="button"
+                key={lead.id}
+                onClick={() => edit?.(lead.id)}
+              >
+                {post.code} · {post.channel} · {lead.company || lead.name} ·{" "}
+                {lead.status} · {pln(value)}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
       {firm && (
         <>
           <h3>Firmy do weryfikacji　 /　{firms.length}</h3>
