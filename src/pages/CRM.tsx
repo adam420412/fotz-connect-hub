@@ -309,7 +309,7 @@ const CRM = () => {
           </TabsList>
           <TabsContent value="radar">
             <Suspense fallback={<p>Ładowanie radaru…</p>}>
-              {isLoading ? <p>Ładowanie danych CRM…</p> : deskError || !user ? <p role="alert">Brak dostępu do danych kontaktowych.</p> : <SalesRadar key={user.id} userId={user.id} leads={leads} history={contactHistory} create={input=>createLead.mutateAsync(input)} edit={id=>{setSelectedLeadId(id);setShowLeadDialog(true)}}/>}
+              {isLoading ? <p>Ładowanie danych CRM…</p> : deskError || !user ? <p role="alert">Brak dostępu do danych kontaktowych.</p> : <SalesRadar deals={deals} key={user.id} userId={user.id} leads={leads} history={contactHistory} create={input=>createLead.mutateAsync(input)} edit={id=>{setSelectedLeadId(id);setShowLeadDialog(true)}}/>}
             </Suspense>
           </TabsContent>
           <TabsContent value="ads"><Suspense fallback={<p>Ładowanie kampanii…</p>}>{user && <AdsDesk key={user.id} open={id => {setSelectedLeadId(id);setShowLeadDialog(true)}}/>}</Suspense></TabsContent>
