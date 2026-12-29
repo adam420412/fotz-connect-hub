@@ -39,6 +39,7 @@ import { isLinkedin } from "@/lib/linkedinDesk";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useProjects } from "@/hooks/useProjects";
 
+const AdsDesk = lazy(() => import("@/components/crm/AdsDesk"));
 const LinkedinDesk = lazy(() => import("@/components/crm/LinkedinDesk"));
 const SalesAtlas = lazy(() => import("@/components/crm/CRMAtlas"));
 
@@ -48,7 +49,7 @@ const CRM = () => {
   const { leads, deals, bookings, contactHistory, stats, isLoading, deskError, addContactHistory } = useCRM();
   const { user } = useAuthContext();
   const { projects } = useProjects();
-  const [tab, setTab] = useState(window.location.hash === "#linkedin" ? "linkedin" : window.location.hash === "#mapa" ? "map" : "leads");
+  const [tab, setTab] = useState(window.location.hash === "#reklamy" ? "ads" : window.location.hash === "#linkedin" ? "linkedin" : window.location.hash === "#mapa" ? "map" : "leads");
   const [atlasDeal, setAtlasDeal] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [nextStepFilter, setNextStepFilter] = useState<NextStepFilter>("all");
@@ -144,7 +145,7 @@ const CRM = () => {
                 Integracje i źródła
               </Link>
             </Button>
-            {tab !== "linkedin" && <Button variant="outline" onClick={handleExportCSV}>
+            {tab !== "ads" && tab !== "linkedin" && <Button variant="outline" onClick={handleExportCSV}>
               <Download className="h-4 w-4 mr-2" />
               Eksport CSV
             </Button>}
@@ -159,7 +160,7 @@ const CRM = () => {
           </div>
         </div>
 
-        {tab !== "linkedin" && <>
+        {tab !== "ads" && tab !== "linkedin" && <>
         {/* Stats and Funnel */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Stats Column */}
@@ -274,7 +275,7 @@ const CRM = () => {
         {/* Tabs */}
         <Tabs value={tab} onValueChange={(next) => {
           setTab(next);
-          const hash = next === "linkedin" ? "#linkedin" : next === "map" ? "#mapa" : "";
+          const hash = next === "ads" ? "#reklamy" : next === "linkedin" ? "#linkedin" : next === "map" ? "#mapa" : "";
           window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
         }} className="space-y-4">
           <TabsList className="flex flex-wrap h-auto w-fit">
@@ -283,6 +284,7 @@ const CRM = () => {
               Leady
               <Badge variant="secondary" className="ml-1">{leads.length}</Badge>
             </TabsTrigger>
+            <TabsTrigger value="ads">Reklamy i sprzedaż</TabsTrigger>
             <TabsTrigger value="linkedin" className="flex items-center gap-2">
               <Linkedin className="h-4 w-4" /> LinkedIn
               <Badge variant="secondary">{linkedinCount}</Badge>
@@ -303,6 +305,7 @@ const CRM = () => {
             </TabsTrigger>
             <TabsTrigger value="map" className="flex items-center gap-2"><MapPinned className="h-4 w-4"/>Mapa Polski</TabsTrigger>
           </TabsList>
+          <TabsContent value="ads"><Suspense fallback={<p>Ładowanie kampanii…</p>}>{user && <AdsDesk key={user.id} open={id => {setSelectedLeadId(id);setShowLeadDialog(true)}}/>}</Suspense></TabsContent>
           <TabsContent value="linkedin">
             <Suspense fallback={<p>Ładowanie relacji…</p>}>
               {isLoading ? <p>Wczytuję dane CRM…</p> : deskError || !user ?

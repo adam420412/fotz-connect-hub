@@ -2,6 +2,8 @@ import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { onOrNextWorkingDay, warsawToday } from "../_shared/workingDays.ts";
 
+import { routeForm, fitsBudget } from "./adsRules.ts";
+
 type JsonObject = Record<string, unknown>;
 
 // Preserve the instantiated client's schema defaults when retaining it for error handling.
@@ -203,8 +205,8 @@ const isAllowedMetaIntake = (payload: JsonObject, event: NormalizedEvent): boole
     && event.provider === "meta_ads"
     && event.channel === "meta_ads"
     && typeof formId === "string"
-    && Object.hasOwn(META_FORM_DETAILS, formId)
-    && event.sourceDetail === META_FORM_DETAILS[formId]
+    && event.sourceDetail === routeForm(META_FORM_DETAILS, formId,
+      Deno.env.get("FOTZ_META_WWW_2027"), Deno.env.get("FOTZ_META_VIDEO_2027"))
     && typeof leadgenId === "string"
     && /^\d+$/.test(leadgenId)
     && event.externalEventId === leadgenId
@@ -323,7 +325,9 @@ const normalizeEvent = async (payload: JsonObject, req: Request): Promise<Normal
     decision_role: pickString(240, customFields.decision_role, root.decision_role, payload.decision_role),
   };
   const qualificationText = Object.values(qualification).filter(Boolean).join(" ").toLowerCase();
-  const targetBudget = /(3\s*[-–]\s*5\s*k|3\s*000|4\s*000|5\s*000|3000|4000|5000|1\s*490|1490|powyżej\s*3|above\s*3)/i.test(qualificationText);
+  const legacyBudget = /(3\s*[-–]\s*5\s*k|3\s*000|4\s*000|5\s*000|3000|4000|5000|1\s*490|1490|powyżej\s*3|above\s*3)/i.test(qualificationText);
+  const offerId = pickString(80, payload.offer_id, data.offer_id);
+  const targetBudget = fitsBudget(qualification.budget, offerId, sourceDetail, legacyBudget);
   const nearTerm = /(teraz|jak najszybciej|30 dni|ten miesiąc|w\s*ciągu\s*miesiąca|1\s*[-–]\s*3 mies|1\s*do\s*3 mies|this month|asap)/i.test(qualificationText);
   const decisionMaker = /(właściciel|wlasciciel|founder|owner|ceo|decyduję|decyduje|decision maker)/i.test(qualificationText);
   const calculatedScore = Math.min(100,
@@ -346,10 +350,15 @@ const normalizeEvent = async (payload: JsonObject, req: Request): Promise<Normal
     selected_services: payload.selected_services ?? data.selected_services ?? null,
     price_estimate: payload.price_estimate ?? data.price_estimate ?? null,
     qualification,
-    offer_id: pickString(80, payload.offer_id, data.offer_id),
+    offer_id: offerId,
     contact_request: payload.contact_request === true,
     privacy_version: pickString(80, payload.privacy_version),
     analytics_consent: asObject(payload.consent).analytics === true,
+    ...(consentObject.ad_user_data === true ? {
+      gbraid: pickString(300, attributionObject.gbraid),
+      wbraid: pickString(300, attributionObject.wbraid),
+    } : {}),
+    ad_user_data_requested: consentObject.ad_user_data === true,
   };
 
   return {
