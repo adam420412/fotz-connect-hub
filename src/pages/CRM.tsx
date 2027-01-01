@@ -42,6 +42,7 @@ import { useProjects } from "@/hooks/useProjects";
 const AdsDesk = lazy(() => import("@/components/crm/AdsDesk"));
 const SalesRadar = lazy(() => import("@/components/crm/SalesRadar"));
 const LinkedinDesk = lazy(() => import("@/components/crm/LinkedinDesk"));
+const ToolsDesk = lazy(() => import("@/components/crm/ToolsDesk"));
 const DigitalDesk = lazy(() => import("@/components/crm/DigitalDesk"));
 const TenderDesk = lazy(() => import("@/components/crm/TenderDesk"));
 const SalesAtlas = lazy(() => import("@/components/crm/CRMAtlas"));
@@ -52,7 +53,7 @@ const CRM = () => {
   const { leads, deals, bookings, contactHistory, stats, isLoading, deskError, createLead, addContactHistory } = useCRM();
   const { user } = useAuthContext();
   const { projects } = useProjects();
-  const [tab, setTab] = useState(window.location.hash === "#internet" ? "digital" : window.location.hash === "#przetargi" ? "tenders" : window.location.hash === "#radar" ? "radar" : window.location.hash === "#reklamy" ? "ads" : window.location.hash === "#linkedin" ? "linkedin" : window.location.hash === "#mapa" ? "map" : "leads");
+  const [tab, setTab] = useState(window.location.hash === "#narzedzia" ? "tools" : window.location.hash === "#internet" ? "digital" : window.location.hash === "#przetargi" ? "tenders" : window.location.hash === "#radar" ? "radar" : window.location.hash === "#reklamy" ? "ads" : window.location.hash === "#linkedin" ? "linkedin" : window.location.hash === "#mapa" ? "map" : "leads");
   const [atlasDeal, setAtlasDeal] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [nextStepFilter, setNextStepFilter] = useState<NextStepFilter>("all");
@@ -64,7 +65,7 @@ const CRM = () => {
 
   const switchTab = (next: string) => {
           setTab(next);
-          const hash = next === "digital" ? "#internet" : next === "tenders" ? "#przetargi" : next === "radar" ? "#radar" : next === "ads" ? "#reklamy" : next === "linkedin" ? "#linkedin" : next === "map" ? "#mapa" : "";
+          const hash = next === "tools" ? "#narzedzia" : next === "digital" ? "#internet" : next === "tenders" ? "#przetargi" : next === "radar" ? "#radar" : next === "ads" ? "#reklamy" : next === "linkedin" ? "#linkedin" : next === "map" ? "#mapa" : "";
           window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
         };
   const handleExportCSV = () => {
@@ -153,7 +154,7 @@ const CRM = () => {
                 Integracje i źródła
               </Link>
             </Button>
-            {tab !== "digital" && tab !== "radar" && tab !== "ads" && tab !== "linkedin" && <Button variant="outline" onClick={handleExportCSV}>
+            {tab !== "tools" && tab !== "digital" && tab !== "radar" && tab !== "ads" && tab !== "linkedin" && <Button variant="outline" onClick={handleExportCSV}>
               <Download className="h-4 w-4 mr-2" />
               Eksport CSV
             </Button>}
@@ -168,7 +169,7 @@ const CRM = () => {
           </div>
         </div>
 
-        {tab !== "digital" && tab !== "radar" && tab !== "ads" && tab !== "linkedin" && <>
+        {tab !== "tools" && tab !== "digital" && tab !== "radar" && tab !== "ads" && tab !== "linkedin" && <>
         {/* Stats and Funnel */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Stats Column */}
@@ -290,6 +291,7 @@ const CRM = () => {
             </TabsTrigger>
             <TabsTrigger value="tenders">Przetargi i wycena</TabsTrigger>
             <TabsTrigger value="digital">FOTZ w sieci</TabsTrigger>
+            <TabsTrigger value="tools">Narzędzia</TabsTrigger>
             <TabsTrigger value="radar">Radar sprzedaży</TabsTrigger>
             <TabsTrigger value="ads">Reklamy i sprzedaż</TabsTrigger>
             <TabsTrigger value="linkedin" className="flex items-center gap-2">
@@ -312,6 +314,11 @@ const CRM = () => {
             </TabsTrigger>
             <TabsTrigger value="map" className="flex items-center gap-2"><MapPinned className="h-4 w-4"/>Mapa Polski</TabsTrigger>
           </TabsList>
+          <TabsContent value="tools">
+            <Suspense fallback={<p>Wczytuję narzędzia…</p>}>
+              {user && <ToolsDesk key={user.id} userId={user.id} go={switchTab} />}
+            </Suspense>
+          </TabsContent>
           <TabsContent value="digital"><Suspense fallback={<p>Wczytuję raporty…</p>}>{isLoading ? <p>Wczytuję CRM…</p> : deskError || !user ? <p role="alert">Brak danych CRM.</p> : <DigitalDesk key={user.id} userId={user.id} leads={leads} deals={deals} go={switchTab}/>}</Suspense></TabsContent>
           <TabsContent value="tenders"><Suspense fallback={<p>Ładowanie przetargów…</p>}>{user && <TenderDesk key={user.id}/>}</Suspense></TabsContent>
           <TabsContent value="radar">
