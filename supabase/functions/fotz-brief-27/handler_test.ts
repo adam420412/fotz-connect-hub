@@ -57,8 +57,11 @@ Deno.test("channel needs an exact campaign and a matching offer", async () => {
   const cases: [string, string, string][] = [
     ["fotz_2701_search_www", "WWW_6000", "google_ads"],
     ["fotz_2701_meta_www", "WWW_6000", "meta_ads"],
+    ["fotz_2701_search_www", "WWW_2000", "google_ads"],
+    ["fotz_2701_meta_www", "WWW_2000", "meta_ads"],
     ["fotz_2701_meta_video", "VIDEO_4990", "meta_ads"],
     ["fotz_2701_meta_video", "WWW_6000", "website"],
+    ["fotz_2701_meta_video", "WWW_2000", "website"],
     ["fotz_2701_search_www", "VIDEO_4990", "website"],
     ["FOTZ_2701_META_WWW", "WWW_6000", "website"],
     ["constructor", "WWW_6000", "website"],
@@ -69,6 +72,19 @@ Deno.test("channel needs an exact campaign and a matching offer", async () => {
     await send({ utm_campaign, offer_id }, { "cf-connecting-ip": String(index) });
   }
   assertEquals(calls.map((call) => call.body.source.channel), cases.map((item) => item[2]));
+});
+
+Deno.test("WWW_2000 forwards new budget ranges unchanged with no marketing consent", async () => {
+  for (const budget of ["2 000–3 000 zł", "2–3 tys. zł", "2000 zł netto", "1999 zł"]) {
+    const { send, calls } = setup();
+    const response = await send({ offer_id: "WWW_2000", budget });
+    assertEquals(response.status, 200);
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].body.offer_id, "WWW_2000");
+    assertEquals(calls[0].body.custom_fields.budget, budget);
+    assertEquals(calls[0].body.source.channel, "google_ads");
+    assertEquals(calls[0].body.consent.marketing, false);
+  }
 });
 
 Deno.test("click identifiers are forwarded only with advertising consent", async () => {

@@ -20,8 +20,9 @@ export function budgetFloor(input: string | null): number | null {
 export function fitsBudget(value:string|null, offer: string|null, detail:string, legacy:boolean):boolean {
   const floor=budgetFloor(value);
   // Form route wins over any client-provided offer identifier.
-  if(detail==='meta:lead-form:www-b2b-2027') return floor!==null && floor>=6000;
+  if(detail==='meta:lead-form:www-b2b-2027') return floor!==null && floor>=(offer==='WWW_2000'?2000:6000);
   if(detail==='meta:lead-form:wideo-b2b-2027') return floor!==null && floor>=4990;
+  if(offer==='WWW_2000') return floor!==null && floor>=2000;
   if(offer==='WWW_6000') return floor!==null && floor>=6000;
   if(offer==='VIDEO_4990') return floor!==null && floor>=4990;
   return legacy;

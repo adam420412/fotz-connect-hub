@@ -13,10 +13,10 @@ const MAX_FORWARDED = 60;
 const MAX_TRACKED_CLIENTS = 5_000;
 const FORWARD_TIMEOUT_MS = 20_000;
 
-const CAMPAIGNS: Readonly<Record<string, { channel: string; offer: string }>> = {
-  fotz_2701_search_www: { channel: "google_ads", offer: "WWW_6000" },
-  fotz_2701_meta_www: { channel: "meta_ads", offer: "WWW_6000" },
-  fotz_2701_meta_video: { channel: "meta_ads", offer: "VIDEO_4990" },
+const CAMPAIGNS: Readonly<Record<string, { channel: string; offers: readonly string[] }>> = {
+  fotz_2701_search_www: { channel: "google_ads", offers: ["WWW_2000", "WWW_6000"] },
+  fotz_2701_meta_www: { channel: "meta_ads", offers: ["WWW_2000", "WWW_6000"] },
+  fotz_2701_meta_video: { channel: "meta_ads", offers: ["VIDEO_4990"] },
 };
 
 // Control, zero-width and text-direction characters have no place in plain text.
@@ -42,7 +42,7 @@ const isAllowedLandingPage = (value: string): boolean => {
 
 const BriefSchema = z.object({
   submission_id: z.string().uuid().transform((value) => value.toLowerCase()),
-  offer_id: z.enum(["WWW_6000", "VIDEO_4990"]),
+  offer_id: z.enum(["WWW_2000", "WWW_6000", "VIDEO_4990"]),
   name: required(120),
   email: z.string().trim().max(254).email().transform((value) => value.toLowerCase()),
   company: required(200),
@@ -73,7 +73,7 @@ const toCrmEvent = (brief: Brief, now: number) => {
   const campaign = brief.utm_campaign && Object.hasOwn(CAMPAIGNS, brief.utm_campaign)
     ? CAMPAIGNS[brief.utm_campaign]
     : null;
-  const channel = campaign?.offer === brief.offer_id ? campaign.channel : "website";
+  const channel = campaign?.offers.includes(brief.offer_id) ? campaign.channel : "website";
 
   return {
     event_type: "lead.captured",
