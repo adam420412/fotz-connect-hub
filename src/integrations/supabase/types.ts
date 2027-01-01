@@ -1785,6 +1785,7 @@ export type Database = {
         Args: { p: Json; p_auth: string }
         Returns: Json
       }
+      przekod_sales_v1: { Args: { p: Json; p_auth: string }; Returns: Json }
       record_crm_contact: {
         Args: {
           p_contact_type: string
