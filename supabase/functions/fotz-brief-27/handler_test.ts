@@ -23,13 +23,19 @@ function setup(crm: () => Response | Promise<Response> = () => Response.json(sav
       return Promise.resolve(crm());
     },
   });
+  const post = (body: unknown, headers: Record<string, string> = {}) =>
+    handler(new Request("https://offline.invalid/fotz-brief-27", {
+      method: "POST",
+      headers: { origin: "https://fotz.pl", "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }));
   const send = (patch: Record<string, unknown> = {}, headers: Record<string, string> = {}, method = "POST") =>
     handler(new Request("https://offline.invalid/fotz-brief-27", {
       method,
       headers: { origin: "https://fotz.pl", "content-type": "application/json", ...headers },
       body: method === "POST" ? JSON.stringify({ ...valid, ...patch }) : undefined,
     }));
-  return { send, calls };
+  return { send, post, calls };
 }
 
 Deno.test("confirmed save returns only the agreed fields and forwards the CRM contract", async () => {
@@ -146,4 +152,120 @@ Deno.test("the eleventh submission from one client in ten minutes is refused", a
   for (let i = 0; i < 10; i++) assertEquals((await send()).status, 200);
   assertEquals((await send()).status, 429);
   assertEquals(calls.length, 10);
+});
+
+const quick = {
+  form_variant: "quick_www", offer_id: "WWW_2000", submission_id: id, segment: "local",
+  landing_page: "https://fotz.pl/wycena-strony-firmowej/", phone: "+48 600 700 800",
+  website: "", consent_ads: false,
+};
+const reel = {
+  utm_source: "instagram", utm_medium: "organic_social", utm_campaign: "fotz_venon_www", utm_content: "venon01",
+};
+
+Deno.test("quick form without UTM saves only what the client gave", async () => {
+  const { post, calls } = setup();
+  const response = await post(quick);
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), { success: true, submission_id: id, duplicate: false });
+  const [{ headers, body }] = calls;
+  assertEquals(headers.get("idempotency-key"), `brief27-${id}`);
+  assertEquals(headers.get("x-webhook-secret"), "offline-secret");
+  assertEquals(body.contact, {
+    name: "Wycena WWW – usługi lokalne", email: null, phone: "+48 600 700 800", company: null,
+  });
+  assertEquals(body.custom_fields, {
+    budget: null, timing: null, decision_role: null,
+    goal: "Wycena strony firmowej, typ działalności: usługi lokalne",
+  });
+  assertEquals([body.source.channel, body.source.detail], ["website", "fotz-brief-27:WWW_2000"]);
+  assertEquals(body.attribution.landing_page, quick.landing_page);
+  assertEquals(body.consent, { marketing: false, ad_user_data: false });
+});
+
+Deno.test("quick form accepts an email instead of a phone and names each segment", async () => {
+  const { post, calls } = setup();
+  const names = { local: "usługi lokalne", products: "sprzedaż produktów", b2b: "usługi dla firm (B2B)" };
+  for (const [segment, label] of Object.entries(names)) {
+    assertEquals((await post({ ...quick, segment, phone: undefined, email: "Jan@Example.invalid" })).status, 200);
+    const { body } = calls.at(-1)!;
+    assertEquals([body.contact.name, body.contact.email, body.contact.phone],
+      [`Wycena WWW – ${label}`, "jan@example.invalid", null]);
+    assertEquals(body.message.includes(label) && body.custom_fields.goal.includes(label), true);
+  }
+});
+
+Deno.test("organic reels are recognised only by the complete UTM set", async () => {
+  const { post, calls } = setup();
+  const titles = {
+    venon01: "Instagram • VENON 01 – od rolki do wyceny",
+    venon02: "Instagram • VENON 02 – wybór wzoru",
+    venon03: "Instagram • VENON 03 – cena strony",
+  };
+  for (const [utm_content, title] of Object.entries(titles)) {
+    await post({ ...quick, ...reel, utm_content });
+    const { body } = calls.at(-1)!;
+    assertEquals([body.source.channel, body.source.detail],
+      ["website", `fotz-brief-27:WWW_2000:instagram:${utm_content}`]);
+    assertEquals(body.message.split("\n")[0], title);
+    const { utm_source, utm_medium, utm_campaign } = body.attribution;
+    assertEquals({ utm_source, utm_medium, utm_campaign, utm_content: body.attribution.utm_content },
+      { ...reel, utm_content });
+  }
+  for (const patch of [
+    { utm_source: "facebook" }, { utm_medium: "paid_social" }, { utm_campaign: "other" },
+    { utm_content: "venon04" }, { utm_content: "VENON01" }, { utm_content: "constructor" }, { utm_medium: undefined },
+  ]) {
+    await post({ ...quick, ...reel, ...patch }, { "cf-connecting-ip": "inconsistent" });
+    const { body } = calls.at(-1)!;
+    assertEquals([body.source.channel, body.source.detail], ["website", "fotz-brief-27:WWW_2000"]);
+    assertEquals(body.message.includes("VENON"), false);
+  }
+  assertEquals(calls.length, 10);
+});
+
+Deno.test("quick form keeps paid WWW campaigns and click consent", async () => {
+  const { post, calls } = setup();
+  for (const [utm_campaign, channel, consent_ads] of [
+    ["fotz_2701_search_www", "google_ads", true],
+    ["fotz_2701_meta_www", "meta_ads", false],
+    ["fotz_2701_meta_video", "website", false],
+  ]) {
+    await post({ ...quick, utm_campaign, consent_ads, gclid: "G1", fbclid: "F1" });
+    const { body } = calls.at(-1)!;
+    assertEquals(body.source.channel, channel);
+    assertEquals([body.attribution.gclid, body.attribution.fbclid],
+      consent_ads ? ["G1", "F1"] : [undefined, undefined]);
+  }
+});
+
+Deno.test("invalid quick submissions never reach the CRM", async () => {
+  const { post, calls } = setup();
+  const patches: Record<string, unknown>[] = [
+    { phone: undefined }, { email: "jan@example.invalid" }, { phone: "12345678" }, { phone: "1234567890123456" },
+    { phone: "600700800 abc" }, { phone: undefined, email: "x" }, { segment: "other" }, { segment: undefined },
+    { offer_id: "WWW_6000" }, { submission_id: "1" }, { website: "bot" }, { website: undefined },
+    { consent_ads: "true" }, { consent_ads: undefined }, { landing_page: "https://fotz.pl/" },
+    { landing_page: "https://fotz.pl/wycena-strony-firmowej/?utm_source=x" },
+    // Without the exact variant the full brief validation applies.
+    { form_variant: undefined }, { form_variant: "QUICK_WWW" },
+  ];
+  for (const [index, patch] of patches.entries()) {
+    const response = await post({ ...quick, ...patch }, { "cf-connecting-ip": String(index) });
+    assertEquals(response.status, 400, JSON.stringify(patch));
+    assertEquals(await response.json(), { success: false });
+  }
+  for (const origin of ["https://www.fotz-studio.pl", "https://fotz-studio.pl"]) {
+    assertEquals((await post(quick, { origin })).status, 403);
+  }
+  assertEquals((await post(null)).status, 400);
+  assertEquals(calls.length, 0);
+});
+
+Deno.test("quick form reports duplicates and unconfirmed saves like the full brief", async () => {
+  const duplicate = setup(() => Response.json({ ...saved, duplicate_event: true }));
+  assertEquals(await (await duplicate.post(quick)).json(), { success: true, submission_id: id, duplicate: true });
+  const unconfirmed = setup(() => Response.json({ success: true, event_id: "e" }));
+  const response = await unconfirmed.post(quick);
+  assertEquals([response.status, await response.json()], [502, { success: false }]);
 });

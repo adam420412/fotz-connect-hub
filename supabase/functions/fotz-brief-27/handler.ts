@@ -69,18 +69,111 @@ const BriefSchema = z.object({
 
 type Brief = z.infer<typeof BriefSchema>;
 
-const toCrmEvent = (brief: Brief, now: number) => {
+const QUICK_ORIGIN = "https://fotz.pl";
+
+const SEGMENTS = {
+  local: "usługi lokalne",
+  products: "sprzedaż produktów",
+  b2b: "usługi dla firm (B2B)",
+} as const;
+
+const REELS: Readonly<Record<string, string>> = {
+  venon01: "Instagram • VENON 01 – od rolki do wyceny",
+  venon02: "Instagram • VENON 02 – wybór wzoru",
+  venon03: "Instagram • VENON 03 – cena strony",
+};
+
+const QuickSchema = z.object({
+  form_variant: z.literal("quick_www"),
+  submission_id: BriefSchema.shape.submission_id,
+  offer_id: z.literal("WWW_2000"),
+  landing_page: z.literal("https://fotz.pl/wycena-strony-firmowej/"),
+  segment: z.enum(["local", "products", "b2b"]),
+  phone: optional(40).refine((value) => {
+    if (value === null) return true;
+    const digits = value.replace(/\D/g, "").length;
+    return /^\+?[\d\s().-]+$/.test(value) && digits >= 9 && digits <= 15;
+  }),
+  // A blank value counts as omitted, as in the full brief.
+  email: optional(254).pipe(BriefSchema.shape.email.nullable()),
+  utm_source: BriefSchema.shape.utm_source,
+  utm_medium: BriefSchema.shape.utm_medium,
+  utm_campaign: BriefSchema.shape.utm_campaign,
+  utm_content: BriefSchema.shape.utm_content,
+  utm_term: BriefSchema.shape.utm_term,
+  consent_ads: BriefSchema.shape.consent_ads,
+  gclid: BriefSchema.shape.gclid,
+  fbclid: BriefSchema.shape.fbclid,
+  website: z.literal(""),
+}).refine((value) => (value.phone === null) !== (value.email === null));
+
+type QuickBrief = z.infer<typeof QuickSchema>;
+
+const channelFor = (brief: Brief | QuickBrief): string => {
   const campaign = brief.utm_campaign && Object.hasOwn(CAMPAIGNS, brief.utm_campaign)
     ? CAMPAIGNS[brief.utm_campaign]
     : null;
-  const channel = campaign?.offers.includes(brief.offer_id) ? campaign.channel : "website";
+  return campaign?.offers.includes(brief.offer_id) ? campaign.channel : "website";
+};
+
+const attributionFor = (brief: Brief | QuickBrief) => ({
+  utm_source: brief.utm_source,
+  utm_medium: brief.utm_medium,
+  utm_campaign: brief.utm_campaign,
+  utm_content: brief.utm_content,
+  utm_term: brief.utm_term,
+  landing_page: brief.landing_page,
+  // Click identifiers leave this function only with advertising consent.
+  ...(brief.consent_ads ? { gclid: brief.gclid, fbclid: brief.fbclid } : {}),
+});
+
+const toQuickCrmEvent = (brief: QuickBrief, now: number) => {
+  // Only the complete, exact set of UTM values identifies an organic reel.
+  const reel = brief.utm_source === "instagram"
+      && brief.utm_medium === "organic_social"
+      && brief.utm_campaign === "fotz_venon_www"
+      && brief.utm_content && Object.hasOwn(REELS, brief.utm_content)
+    ? brief.utm_content
+    : null;
+  const segment = SEGMENTS[brief.segment];
+  const goal = `Wycena strony firmowej, typ działalności: ${segment}`;
 
   return {
     event_type: "lead.captured",
     occurred_at: new Date(now).toISOString(),
     source: {
       provider: "fotz_brief27",
-      channel,
+      channel: channelFor(brief),
+      detail: `fotz-brief-27:${brief.offer_id}${reel ? `:instagram:${reel}` : ""}`,
+      external_event_id: brief.submission_id,
+    },
+    offer_id: brief.offer_id,
+    form_name: "fotz-brief-27:quick_www",
+    contact: {
+      name: `Wycena WWW – ${segment}`,
+      email: brief.email,
+      phone: brief.phone,
+      company: null,
+    },
+    custom_fields: { budget: null, timing: null, goal, decision_role: null },
+    message: [
+      reel ? REELS[reel] : null,
+      `Szybka wycena WWW: ${brief.offer_id}`,
+      `Typ działalności: ${segment}`,
+      "Cena i budżet: nie podane przez klienta",
+    ].filter(Boolean).join("\n"),
+    attribution: attributionFor(brief),
+    consent: { marketing: false, ad_user_data: brief.consent_ads },
+  };
+};
+
+const toCrmEvent = (brief: Brief, now: number) => {
+  return {
+    event_type: "lead.captured",
+    occurred_at: new Date(now).toISOString(),
+    source: {
+      provider: "fotz_brief27",
+      channel: channelFor(brief),
       detail: `fotz-brief-27:${brief.offer_id}`,
       external_event_id: brief.submission_id,
     },
@@ -105,16 +198,7 @@ const toCrmEvent = (brief: Brief, now: number) => {
       `Termin: ${brief.timing}`,
       brief.decision_role ? `Rola w decyzji: ${brief.decision_role}` : null,
     ].filter(Boolean).join("\n"),
-    attribution: {
-      utm_source: brief.utm_source,
-      utm_medium: brief.utm_medium,
-      utm_campaign: brief.utm_campaign,
-      utm_content: brief.utm_content,
-      utm_term: brief.utm_term,
-      landing_page: brief.landing_page,
-      // Click identifiers leave this function only with advertising consent.
-      ...(brief.consent_ads ? { gclid: brief.gclid, fbclid: brief.fbclid } : {}),
-    },
+    attribution: attributionFor(brief),
     consent: { marketing: false, ad_user_data: brief.consent_ads },
   };
 };
@@ -206,9 +290,18 @@ export const createHandler = ({ env, fetch, now }: Dependencies) => {
       } catch {
         return reply(400);
       }
-      const parsed = BriefSchema.safeParse(input);
-      if (!parsed.success) return reply(400);
-      const brief = parsed.data;
+      let event: ReturnType<typeof toCrmEvent> | ReturnType<typeof toQuickCrmEvent>;
+      if ((input as { form_variant?: unknown } | null)?.form_variant === "quick_www") {
+        if (allowedOrigin !== QUICK_ORIGIN) return reply(403);
+        const parsed = QuickSchema.safeParse(input);
+        if (!parsed.success) return reply(400);
+        event = toQuickCrmEvent(parsed.data, now());
+      } else {
+        const parsed = BriefSchema.safeParse(input);
+        if (!parsed.success) return reply(400);
+        event = toCrmEvent(parsed.data, now());
+      }
+      const submissionId = event.source.external_event_id;
 
       if (exceeds("forwarded", MAX_FORWARDED)) return reply(429);
 
@@ -223,9 +316,9 @@ export const createHandler = ({ env, fetch, now }: Dependencies) => {
         headers: {
           "Content-Type": "application/json",
           "x-webhook-secret": secret,
-          "idempotency-key": `brief27-${brief.submission_id}`,
+          "idempotency-key": `brief27-${submissionId}`,
         },
-        body: JSON.stringify(toCrmEvent(brief, now())),
+        body: JSON.stringify(event),
       });
       const result = await response.json().catch(() => null);
       // Only a stored event linked to a lead counts as a confirmed save.
@@ -235,7 +328,7 @@ export const createHandler = ({ env, fetch, now }: Dependencies) => {
       }
       return reply(200, {
         success: true,
-        submission_id: brief.submission_id,
+        submission_id: submissionId,
         duplicate: result.duplicate_event === true,
       });
     } catch (error) {
