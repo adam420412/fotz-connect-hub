@@ -15,6 +15,13 @@
       "when": 1798810375314,
       "tag": "0001_przekod_mtp_v1",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798812959229,
+      "tag": "0002_przekod_owner_test_270102",
+      "breakpoints": true
     }
   ]
 }
