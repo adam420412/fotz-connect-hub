@@ -14,7 +14,7 @@ type Report = {
   v:number;
   ga:{date:string; users:number; views:number; events:number};
   seo:{start:string; end:string; clicks:number; impressions:number; position:number; queries:[string,number,number][]};
-  ig:{date:string; followers:number; posts:Reel[]; plan:Slot[]};
+  ig:{captured_at?:string;date:string; followers:number; posts:Reel[]; plan:Slot[]};
 };
 type Props = {userId:string; leads:Lead[]; deals:Deal[]; go:(page:string)=>void};
 const number=(n:number)=>n==null?'—':n.toLocaleString('pl-PL',{maximumFractionDigits:2});
@@ -42,6 +42,9 @@ export default function DigitalDesk({userId,leads,deals,go}:Props){
   if(report.isPending)return <p>Wczytuję raporty FOTZ…</p>;
   if(!report.data)return <p role="alert">Brak dostępu do raportów. <button onClick={()=>report.refetch()}>Spróbuj ponownie</button></p>;
   const {ga,seo,ig}=report.data;
+  const captured=ig.captured_at&&Number.isFinite(Date.parse(ig.captured_at))
+    ? new Date(ig.captured_at).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw',dateStyle:'short',timeStyle:'short'})
+    : date(ig.date)
   const li=leads.filter(isLinkedin), social=attributed(leads,deals);
   const rows=ig.posts.filter(p=>p.title.toLowerCase().includes(filter.trim().toLowerCase())).sort((a,b)=>sort==='at'?Date.parse(b.at)-Date.parse(a.at):(b[sort]??-1)-(a[sort]??-1));
   const now=Date.now(),slots=ig.plan.filter(s=>Date.parse(s.at)>now).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
@@ -77,14 +80,14 @@ export default function DigitalDesk({userId,leads,deals,go}:Props){
       </Card>
       <Card className={box}>
         <h3 className="font-semibold">Rolki próbne · {slots.length} w planie</h3>
-        <p className={small}>@fotz_studio · stan z {date(ig.date)} · czas w Polsce · tylko potwierdzony tryb próbny</p>
+        <p className={small}>@fotz_studio · stan z {captured} · czas w Polsce · tylko potwierdzony tryb próbny</p>
         <div className="max-h-64 overflow-auto divide-y">{slots.map((p,i)=><div key={p.at+i} className="grid grid-cols-[6rem_1fr] gap-3 py-2 text-sm"><time className="font-medium tabular-nums">{time(p.at)}</time><p>{p.title}</p></div>)}
         {!slots.length&&<p>Brak przyszłych terminów w ostatnim odczycie.</p>}</div>
         <Out label="Otwórz Upload-Post" url="https://app.upload-post.com/myprofile"/>
       </Card>
     </div>
     <Card className={box}>
-      <div className="flex justify-between gap-3 items-center flex-wrap"><div><h3 className="font-semibold">Instagram · {ig.posts.length} opublikowanych rolek</h3><p className={small}>@fotz_studio · {number(ig.followers)} obserwujących · odczyt {date(ig.date)}. Wyniki od publikacji. Historia nie potwierdza trybu każdej rolki.</p></div>
+      <div className="flex justify-between gap-3 items-center flex-wrap"><div><h3 className="font-semibold">Instagram · {ig.posts.length} opublikowanych rolek</h3><p className={small}>@fotz_studio · {number(ig.followers)} obserwujących · odczyt {captured}. Wyniki od publikacji. Historia nie potwierdza trybu każdej rolki.</p></div>
       <div className="flex flex-wrap gap-2"><input className="rounded border bg-background p-2 text-sm" aria-label="Szukaj w rolkach" placeholder="Szukaj w rolkach" value={filter} onChange={e=>setFilter(e.target.value)}/>
       <select aria-label="Sortowanie rolek" className="rounded border bg-background p-2 text-sm" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}><option value="views">Wyświetlenia</option><option value="at">Najnowsze</option><option value="saves">Zapisy</option><option value="watch">Czas oglądania</option></select></div></div>
       <div className="overflow-auto max-h-[30rem]"><table className="text-sm text-right w-full min-w-[710px] tabular-nums"><thead className="sticky top-0 bg-card text-xs text-muted-foreground"><tr>{['Publikacja','Rolka','Wyświetlenia','Zasięg','Zapisy','Udostępnienia','Śr. czas'].map(h=><th key={h} className="p-2 first:text-left">{h}</th>)}</tr></thead>
