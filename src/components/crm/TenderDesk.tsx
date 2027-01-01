@@ -1,3 +1,5 @@
+import {BidSimulator} from './BidSimulator'
+import {floorNet,hundredths,withVat} from '@/lib/bidSimulation'
 import {useEffect,useMemo,useState} from 'react'
 import {loadTenders,predict,predictNotice,words,type Row} from './tenders'
 import {Button} from '@/components/ui/button'
@@ -44,7 +46,7 @@ function MarketDesk({data:d}:{data:Market}){
  const empty={days:'',wait:'',wad:'',sec:'',cond:'',dep:'',ref:''}
  const [terms,edit]=useState(empty)
  const [extended,toggle]=useState(false)
- const c=read(cost),m=read(margin),v=read(vat),e=read(est)
+ const e=read(est)
  const r={title:brief,description:'',buyer,product:group,sector,cpv:code.trim(),w:weight?read(weight):null,part:part?1:0}
  const base=predict(d,r)
  const days=read(terms.days),wait=read(terms.wait)
@@ -61,8 +63,10 @@ function MarketDesk({data:d}:{data:Market}){
  const useNotice=candidate&&candidate.count>=12&&g.n>=10
  const guess=useNotice?candidate:base
  const enough=guess.count>=12&&g.n>=10
- const floor=c>0&&c<=1e10&&margin!==''&&m>=0&&m<100?Math.ceil(c*100/(1-m/100)-1e-7)/100:0
- const gross=vat!==''&&v>=0&&v<=100?Math.round(floor*(100+v))/100:0
+ const cents=hundredths(cost),marginBps=hundredths(margin,9999),vatBps=hundredths(vat,10000)
+ const minCents=cents&&marginBps!==null?floorNet(cents,marginBps):null
+ const floor=minCents?minCents/100:0
+ const gross=vatBps!==null&&minCents?withVat(minCents,vatBps)/100:0
  const index=useMemo(()=>d.rows.map(x=>({x,text:norm([x.title,x.buyer,x.id,x.winner,x.cpv,x.scope,x.date,x.tid,...x.bids.flatMap((b:Row)=>b.offers.map((o:any[])=>o[0]))].join(' '))})),[d])
  const items=useMemo(()=>{
   const kw=norm(q).trim().split(/\s+/),tokens=new Set(words(norm(brief)).filter(w=>w.length>4))
@@ -113,6 +117,7 @@ function MarketDesk({data:d}:{data:Market}){
  <p>Porównano mediany cen i prognoz dla par usługa–postępowanie. Kategorie ustalono po czasie. Te same roczniki służyły do porównania wariantów. Wynik przyszłych ofert może się różnić.</p></details>
  <p className="text-xs text-muted-foreground">Prognoza orientacyjna. Sprawdź VAT, jednostki, media, prawa i opcje. Zachowaj minimum wynikające z kosztów i marży.</p></div>
  </Card></div>
+ <BidSimulator key={group} cost={cost} margin={margin} vat={vat} weight={weight} sector={sector} brief={brief}/>
  <h3 className="text-lg font-semibold">Archiwum i konkurencja</h3>
  <div className="flex flex-wrap gap-2">{['Ceny konkurencji','SWZ i OPZ','Podobne','BZP','TED','Wszystkie'].map(s=><Button size="sm" key={s} onClick={()=>choose(s)} variant={s===filter?'default':'outline'}>{s}</Button>)}</div>
  <div className="flex items-center gap-2"><Search className="h-4 w-4"/><Input placeholder="Wykonawca, zamawiający, temat, numer lub kod CPV" value={q} onChange={e=>{search(e.target.value);more(12)}}/><span>{items.length}</span></div>
