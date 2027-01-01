@@ -1780,6 +1780,7 @@ export type Database = {
         Returns: boolean
       }
       is_team_member: { Args: { _user_id: string }; Returns: boolean }
+      przekod_campaign_v1: { Args: { p: Json; p_auth: string }; Returns: Json }
       przekod_mtp_v1: { Args: { p: Json; p_auth: string }; Returns: Json }
       przekod_owner_test_270102: {
         Args: { p: Json; p_auth: string }
