@@ -12,6 +12,7 @@ export default function CRMAtlas(props: ComponentProps<typeof SalesAtlas>) {
       const { data, error } = await supabase
         .from("crm_atlas")
         .select("key,payload")
+        .or("key.eq.locations,key.like.bid:*")
         .order("key");
       if (error) throw error;
       const bids = data
